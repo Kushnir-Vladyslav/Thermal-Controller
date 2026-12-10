@@ -1,0 +1,558 @@
+package com.termocontrol;
+
+import javafx.animation.Animation;
+import javafx.animation.KeyFrame;
+import javafx.animation.Timeline;
+import javafx.application.Platform;
+import javafx.beans.property.ReadOnlyBooleanProperty;
+import javafx.beans.property.ReadOnlyBooleanWrapper;
+import javafx.beans.property.ReadOnlyObjectProperty;
+import javafx.beans.property.ReadOnlyObjectWrapper;
+import javafx.collections.FXCollections;
+import javafx.collections.ObservableList;
+import javafx.util.Duration;
+
+import com.fazecast.jSerialComm.SerialPort;
+
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.util.ArrayDeque;
+import java.util.ArrayList;
+import java.util.Deque;
+import java.util.List;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
+import java.util.function.Consumer;
+
+/**
+ * Зв'язок із контролером по COM-порту (Arduino).
+ *
+ * Решта програми спілкується з пристроєм ТІЛЬКИ через цей клас.
+ *
+ * Потоки:
+ *   потік JavaFX   — усі властивості, слухачі, черга очікуваних відповідей (waiting), watchdog;
+ *   device-io      — один потік для всього повільного й для запису в порт (відкрити, закрити, рукостискання, write);
+ *   device-reader  — читає порт і складає рядки; сам нічого не змінює, а передає рядок у потік JavaFX;
+ *   port-scanner   — раз на 2 с питає систему про список портів.
+ *
+ * Протокол: текстові рядки ASCII, кінець рядка «\n». Дробові числа — з крапкою.
+ *   програма → контролер            контролер → програма
+ *   HELLO                           HELLO <версія прошивки>
+ *   PROTO n P I D k  + k × STEP     OK | ERR <код>   (одна відповідь на всю команду, після останнього STEP)
+ *   STEP i цільова секунди допуск
+ *   UPDATE k крок секунд + k × STEP OK | ERR <код>
+ *   PID P I D                       OK | ERR <код>
+ *   START | PAUSE | RESUME | STOP   OK | ERR <код>
+ *   (знімок стану — сам, раз на секунду, поки виконується протокол, у тому числі на паузі)
+ *   T t protocolT stepT крок задана виміряна допуск|- paused(0/1) RUN|DONE|ALARM [код]
+ *   «допуск» на кроці 0 — мінус «-». Коди аварій: DEV, TIMEOUT, SENSOR.
+ *   Останній знімок запуску (DONE чи ALARM) — з номером кроку, на якому все закінчилось; після нього знімки припиняються.
+ *   Помилки: BAD_STEP, BUSY, NO_PROTO, UNKNOWN (список — у errorText).
+ */
+public class Device {
+
+    public enum RunState { IDLE, RUNNING, PAUSED }
+    public enum Phase { RUNNING, FINISHED, ALARM }
+
+    /** Один пункт меню підключення. id — те, що знадобиться для відкриття порту (наприклад, «COM3»). */
+    public record Option(String id, String title) {}
+
+    /**
+     * Знімок стану, який регулярно надсилає контролер.
+     *  t                — час пристрою від старту, с. Іде ЗАВЖДИ, також на паузі;
+     *  protocolT        — час за протоколом, с. На паузі стоїть;
+     *  stepT            — скільки секунд триває поточний крок. На паузі стоїть;
+     *  allowedDeviation — допуск поточного кроку; NaN для кроку 0 (там допуску немає).
+     */
+    public record Telemetry(double t, double protocolT, double stepT, int step, double setpoint, double temperature,
+                            double allowedDeviation, boolean paused, Phase phase, String message) {
+        public double deviation() { return temperature - setpoint; }
+
+        /** Знімок після зміни кроків: той самий стан, але вже з новим поточним кроком. */
+        Telemetry afterStepEdit(int newStep, double newStepT, double newAllowed) {
+            return new Telemetry(t, protocolT, newStepT, newStep, setpoint, temperature, newAllowed, paused, phase, message);
+        }
+
+        Telemetry withStep(int newStep) {
+            return new Telemetry(t, protocolT, stepT, newStep, setpoint, temperature, allowedDeviation, paused, phase, message);
+        }
+    }
+
+    /** Команда, що чекає відповіді «OK» / «ERR». Відповіді приходять у тому ж порядку, в якому надсилались команди. */
+    private record Reply(String what, Runnable onOk, Runnable onErr) {}
+
+    private final AppLog log;
+    private final List<Consumer<Telemetry>> telemetryListeners = new ArrayList<>();
+
+    // ---------- підключення ----------
+    /** Знайдені пристрої. Список наповнює і оновлює сканер (startScanning), а меню на нього «підписане». */
+    private final ObservableList<Option> options = FXCollections.observableArrayList();
+    private final ReadOnlyBooleanWrapper connected = new ReadOnlyBooleanWrapper(false);
+    private final ReadOnlyBooleanWrapper connecting = new ReadOnlyBooleanWrapper(false);
+    private final ReadOnlyObjectWrapper<Option> current = new ReadOnlyObjectWrapper<>();
+
+    // ---------- протокол у пристрої та стан виконання ----------
+    private final ReadOnlyObjectWrapper<Protocol> loaded = new ReadOnlyObjectWrapper<>();
+    private final ReadOnlyBooleanWrapper uploading = new ReadOnlyBooleanWrapper(false);
+    private final ReadOnlyObjectWrapper<RunState> runState = new ReadOnlyObjectWrapper<>(RunState.IDLE);
+
+    // ---------- пошук пристроїв ----------
+    private static final boolean AUTO_CONNECT_ON_START = true;   // при запуску підключитись до пристрою №0
+    private static final long SCAN_PERIOD_MS = 2000;             // як часто питати систему про список портів
+    private ScheduledExecutorService scanner;
+    private boolean firstScan = true;
+    private boolean scanErrorShown;
+
+    // ---------- порт ----------
+    private static final int BAUD = 115200;                      // має збігатись із Serial.begin(115200) у прошивці
+    private static final int HELLO_TRIES = 8;                    // Arduino Uno/Nano перезавантажується при відкритті порту
+    private static final int HELLO_WAIT_MS = 500;                // й перші 1–2 с не відповідає: тому кілька спроб
+    private static final long SILENCE_LIMIT_NANOS = 5_000_000_000L;   // скільки чекаємо відповіді, перш ніж вважати зв'язок втраченим
+    private static final int MAX_LINE = 200;                     // захист від потоку сміття без кінця рядка
+
+    /** Поточний порт. Пишеться з потоку JavaFX, читається з усіх — тому volatile. null = порту немає. */
+    private volatile SerialPort port;
+    /** Порт, з якого потік-читач вийшов (порт зник). Потрібен, щоб не пропустити обрив, що стався між рукостисканням і «Підключено». */
+    private volatile SerialPort deadPort;
+    private final ExecutorService io = Executors.newSingleThreadExecutor(r -> {
+        Thread t = new Thread(r, "device-io");
+        t.setDaemon(true);
+        return t;
+    });
+    private volatile CompletableFuture<String> hello;            // відповідь на HELLO: заповнює потік-читач, чекає device-io
+    private final Deque<Reply> waiting = new ArrayDeque<>();     // тільки потік JavaFX
+    private final Timeline watchdog = new Timeline(new KeyFrame(Duration.seconds(1), e -> checkSilence()));
+    private long lastRx;                                         // коли востаннє щось приходило (System.nanoTime)
+    private boolean starting;                                    // «START» надіслано, відповіді ще немає
+    private Telemetry lastTelemetry;
+
+    public Device(AppLog log) {
+        this.log = log;
+        watchdog.setCycleCount(Animation.INDEFINITE);
+    }
+
+    public ObservableList<Option> options()                 { return options; }
+    public ReadOnlyBooleanProperty connected()              { return connected.getReadOnlyProperty(); }
+    public ReadOnlyBooleanProperty connecting()             { return connecting.getReadOnlyProperty(); }
+    public ReadOnlyObjectProperty<Option> current()         { return current.getReadOnlyProperty(); }
+    public ReadOnlyObjectProperty<Protocol> loaded()        { return loaded.getReadOnlyProperty(); }
+    public ReadOnlyBooleanProperty uploading()              { return uploading.getReadOnlyProperty(); }
+    public ReadOnlyObjectProperty<RunState> runState()      { return runState.getReadOnlyProperty(); }
+
+    /** Підписка на знімки стану. Слухачі викликаються в потоці JavaFX (з потоку порту — через Platform.runLater). */
+    public void addTelemetryListener(Consumer<Telemetry> listener) { telemetryListeners.add(listener); }
+
+    private void emit(Telemetry t) { telemetryListeners.forEach(l -> l.accept(t)); }
+
+    // =====================================================================
+    //  Пошук пристроїв («сигнал ззовні»)
+    // =====================================================================
+
+    /** Запускає фонове опитування списку портів. Викликати один раз після показу вікна. */
+    public void startScanning() {
+        if (scanner != null) return;
+        scanner = Executors.newSingleThreadScheduledExecutor(r -> {
+            Thread t = new Thread(r, "port-scanner");
+            t.setDaemon(true);   // не заважає закриттю програми
+            return t;
+        });
+        scanner.scheduleWithFixedDelay(() -> {
+            try {
+                List<Option> found = scanPorts();                 // фоновий потік
+                Platform.runLater(() -> applyScan(found));        // зміни списку — тільки в потоці JavaFX
+            } catch (RuntimeException e) {
+                if (!scanErrorShown) {                            // не засипаємо повідомленнями кожні 2 с
+                    scanErrorShown = true;
+                    Platform.runLater(() -> log.error("Помилка пошуку пристроїв: " + e.getMessage()));
+                }
+            }
+        }, 0, SCAN_PERIOD_MS, TimeUnit.MILLISECONDS);
+    }
+
+    public void stopScanning() {
+        if (scanner != null) scanner.shutdownNow();
+    }
+
+    /** Запит до системи: які пристрої підключені зараз. */
+    private List<Option> scanPorts() {
+        List<Option> list = new ArrayList<>();
+        for (SerialPort p : SerialPort.getCommPorts())
+            list.add(new Option(p.getSystemPortName(), p.getSystemPortName() + " — " + p.getDescriptivePortName()));
+        return list;
+    }
+
+    /** Звіряє знайдене зі списком options: додає нові, прибирає зниклі — решту не чіпає, щоб меню не «блимало». */
+    private void applyScan(List<Option> found) {
+        boolean quiet = firstScan;   // під час першого сканування не повідомляємо про кожен пристрій
+
+        for (Option old : List.copyOf(options)) {
+            if (found.stream().noneMatch(f -> f.id().equals(old.id()))) {
+                options.remove(old);
+                boolean isCurrent = connected.get() && current.get() != null && current.get().id().equals(old.id());
+                if (!quiet && !isCurrent) log.info("Зник пристрій: " + old.title());
+            }
+        }
+        for (int i = 0; i < found.size(); i++) {
+            Option f = found.get(i);
+            if (options.stream().noneMatch(o -> o.id().equals(f.id()))) {
+                options.add(Math.min(i, options.size()), f);
+                if (!quiet) log.info("З'явився пристрій: " + f.title());
+            }
+        }
+
+        // Підключений пристрій зник зі списку — його витягнули
+        Option cur = current.get();
+        if (connected.get() && cur != null && found.stream().noneMatch(f -> f.id().equals(cur.id()))) {
+            connectionLost();
+        }
+
+        if (firstScan) {
+            firstScan = false;
+            if (AUTO_CONNECT_ON_START) {
+                if (options.isEmpty()) {
+                    log.warn("Автопідключення: пристроїв не знайдено");
+                } else {
+                    log.info("Автопідключення до пристрою №0: " + options.get(0).title());
+                    connect(options.get(0));
+                }
+            }
+        }
+    }
+
+    /**
+     * Зв'язок обірвався не з нашої волі: витягнули кабель (бачить сканер або потік-читач) чи контролер
+     * замовк (бачить watchdog). Усі три шляхи сходяться тут.
+     */
+    private void connectionLost() {
+        if (!connected.get()) return;
+        Option lost = current.get();
+        dropConnection();
+        log.error("Зв'язок із пристроєм втрачено" + (lost == null ? "" : ": " + lost.title()));
+    }
+
+    /** Усе, що треба зробити, коли порт більше не потрібен (і при звичайному відключенні, і при втраті зв'язку). */
+    private void dropConnection() {
+        watchdog.stop();
+        SerialPort p = port;
+        port = null;                       // потік-читач бачить це й виходить із циклу
+        if (p != null) io.execute(p::closePort);   // закриття може «спати» — не в потоці JavaFX
+        waiting.clear();                   // відповіді, що вже не прийдуть
+        starting = false;
+        uploading.set(false);
+        runState.set(RunState.IDLE);
+        connected.set(false);
+        current.set(null);
+        loaded.set(null);                  // після відключення пристрій «забуває» протокол
+    }
+
+    // =====================================================================
+    //  Підключення
+    // =====================================================================
+
+    public void connect(Option option) {
+        if (connecting.get()) return;
+        if (runState.get() != RunState.IDLE) {
+            log.warn("Під час виконання змінювати підключення не можна");
+            return;
+        }
+        if (connected.get()) disconnect();
+        connecting.set(true);
+        log.info("Підключення до " + option.title() + "…");
+
+        io.execute(() -> {                                        // фоновий потік: тут можна чекати
+            SerialPort p = null;
+            try {
+                p = SerialPort.getCommPort(option.id());
+                p.setComPortParameters(BAUD, 8, SerialPort.ONE_STOP_BIT, SerialPort.NO_PARITY);
+                p.setComPortTimeouts(SerialPort.TIMEOUT_READ_SEMI_BLOCKING, 200, 0);
+                if (!p.openPort()) throw new IOException("порт не відкрився (зайнятий іншою програмою?)");
+
+                CompletableFuture<String> answer = new CompletableFuture<>();
+                hello = answer;
+                port = p;
+                startReader(p);
+                String firmware = null;
+                for (int i = 0; i < HELLO_TRIES && firmware == null; i++) {
+                    write(p, "HELLO");
+                    try { firmware = answer.get(HELLO_WAIT_MS, TimeUnit.MILLISECONDS); }
+                    catch (TimeoutException e) { /* ще раз */ }
+                }
+                if (firmware == null) throw new IOException("контролер не відповідає на контрольний запит");
+
+                String fw = firmware;
+                SerialPort opened = p;
+                Platform.runLater(() -> {                         // результат — в потік JavaFX
+                    connecting.set(false);
+                    if (port != opened) return;                   // за цей час щось змінилось (наприклад, порт зник)
+                    current.set(option);
+                    connected.set(true);
+                    lastRx = System.nanoTime();
+                    watchdog.play();
+                    log.success("Підключено: " + option.title() + " (" + fw.substring(5).trim() + ")");
+                    if (deadPort == opened) connectionLost();     // порт зник уже після рукостискання
+                });
+            } catch (Exception e) {
+                SerialPort failed = p;
+                if (failed != null) { port = null; failed.closePort(); }
+                String why = e.getMessage() == null ? e.toString() : e.getMessage();
+                Platform.runLater(() -> {
+                    connecting.set(false);
+                    log.error("Не вдалося підключитися до " + option.title() + ": " + why);
+                });
+            }
+        });
+    }
+
+    public void disconnect() {
+        if (!connected.get()) return;
+        if (runState.get() != RunState.IDLE) {
+            log.warn("Спочатку зупиніть виконання");
+            return;
+        }
+        dropConnection();
+        log.info("Відключено");
+    }
+
+    // =====================================================================
+    //  Читання й запис
+    // =====================================================================
+
+    /** Потік-читач: складає байти в рядки. Сам нічого в Device не міняє — тільки передає рядок далі. */
+    private void startReader(SerialPort p) {
+        Thread t = new Thread(() -> {
+            byte[] buf = new byte[256];
+            StringBuilder line = new StringBuilder();
+            while (p == port) {
+                int n = p.readBytes(buf, buf.length);              // чекає до 200 мс (див. таймаути)
+                if (n < 0) break;                                  // порт зник
+                for (int i = 0; i < n; i++) {
+                    char c = (char) (buf[i] & 0xFF);               // байт у Java знаковий — без маски були б від'ємні значення
+                    if (c == '\n') {
+                        String s = line.toString().trim();         // trim прибирає «\r» від println
+                        line.setLength(0);
+                        if (!s.isEmpty()) onLineFromPort(p, s);
+                    } else if (line.length() < MAX_LINE) {
+                        line.append(c);
+                    }
+                }
+            }
+            if (p == port) {
+                deadPort = p;
+                Platform.runLater(() -> { if (p == port) connectionLost(); });
+            }
+        }, "device-reader");
+        t.setDaemon(true);
+        t.start();
+    }
+
+    /** Викликається з потоку-читача. */
+    private void onLineFromPort(SerialPort p, String line) {
+        if (p != port) return;                                     // рядок із застарілого з'єднання
+        if (line.startsWith("HELLO")) {                            // рукостискання обробляє device-io, у JavaFX воно не потрібне
+            CompletableFuture<String> h = hello;
+            if (h != null) h.complete(line);
+            return;
+        }
+        Platform.runLater(() -> { if (p == port) handleLine(line); });   // порядок рядків зберігається: runLater — це черга
+    }
+
+    /** Запис у порт. Викликати лише з потоку device-io (це гарантує порядок рядків і не блокує JavaFX). */
+    private static void write(SerialPort p, String line) {
+        byte[] data = (line + "\n").getBytes(StandardCharsets.US_ASCII);
+        p.writeBytes(data, data.length);
+    }
+
+    /**
+     * Надсилає команду й запам'ятовує, що робити, коли контролер відповість. Стан (loaded, runState…) міняється
+     * не тут, а в onOk: тільки після того, як контролер підтвердив.
+     */
+    private void command(String what, List<String> lines, Runnable onOk, Runnable onErr) {
+        SerialPort p = port;
+        if (!connected.get() || p == null) { log.error("Пристрій не підключено"); onErr.run(); return; }
+        if (waiting.isEmpty()) lastRx = System.nanoTime();         // «годинник мовчання» іде від моменту, коли почали чекати
+        waiting.add(new Reply(what, onOk, onErr));
+        io.execute(() -> { for (String l : lines) write(p, l); });
+    }
+
+    // =====================================================================
+    //  Обробка рядків від контролера (потік JavaFX)
+    // =====================================================================
+
+    private void handleLine(String line) {
+        lastRx = System.nanoTime();
+        try {
+            if (line.equals("OK")) {
+                Reply r = waiting.poll();
+                if (r != null) r.onOk().run();
+            } else if (line.startsWith("ERR")) {
+                Reply r = waiting.poll();
+                String code = line.substring(3).trim();
+                log.error((r == null ? "Контролер" : "«" + r.what() + "»") + ": " + errorText(code));
+                if (r != null) r.onErr().run();
+            } else if (line.startsWith("T ")) {
+                onTelemetry(parseTelemetry(line));
+            } else {
+                log.warn("Контролер: " + line);                    // наприклад, привітання завантажувача
+            }
+        } catch (RuntimeException e) {                             // зіпсований рядок не повинен валити програму
+            log.warn("Не вдалося розібрати рядок від контролера: «" + line + "» (" + e + ")");
+        }
+    }
+
+    /** T t protocolT stepT крок задана виміряна допуск|- paused(0/1) RUN|DONE|ALARM [код] */
+    private Telemetry parseTelemetry(String line) {
+        String[] f = line.trim().split("\\s+");
+        if (f.length < 10) throw new IllegalArgumentException("очікувалось щонайменше 10 полів, є " + f.length);
+        int step = Integer.parseInt(f[4]);
+        Phase phase = switch (f[9]) {
+            case "RUN" -> Phase.RUNNING;
+            case "DONE" -> Phase.FINISHED;
+            case "ALARM" -> Phase.ALARM;
+            default -> throw new IllegalArgumentException("невідома фаза " + f[9]);
+        };
+        String message = phase == Phase.ALARM ? alarmText(f.length > 10 ? f[10] : "", step) : "";
+        return new Telemetry(Double.parseDouble(f[1]), Double.parseDouble(f[2]), Double.parseDouble(f[3]), step,
+                Double.parseDouble(f[5]), Double.parseDouble(f[6]),
+                f[7].equals("-") ? Double.NaN : Double.parseDouble(f[7]),      // «-» — допуску немає (крок 0)
+                f[8].equals("1"), phase, message);
+    }
+
+    private void onTelemetry(Telemetry t) {
+        lastTelemetry = t;
+        if (t.phase() != Phase.RUNNING) {
+            runState.set(RunState.IDLE);                           // DONE або ALARM: спершу стан, потім знімок
+        } else if (runState.get() != RunState.IDLE) {
+            runState.set(t.paused() ? RunState.PAUSED : RunState.RUNNING);   // контролер — джерело істини про паузу
+        }
+        emit(t);
+    }
+
+    /** Текст аварії для людини. Контролер надсилає лише код; числа беремо з протоколу, який ми в нього завантажили. */
+    private String alarmText(String code, int step) {
+        Protocol p = loaded.get();
+        Protocol.Step s = (p != null && step >= 0 && step < p.steps().size()) ? p.steps().get(step) : null;
+        return switch (code) {
+            case "DEV" -> "Крок " + step + ": відхилення температури перевищило "
+                    + (s == null ? "допуск" : Ui.num(s.maxDeviation()) + " °C");
+            case "TIMEOUT" -> s == null ? "Крок 0: задану температуру не досягнуто за відведений час"
+                    : "Крок 0: температуру " + Ui.num(s.target()) + " °C не досягнуто за " + Ui.duration(s.timeSec());
+            case "SENSOR" -> "Несправність датчика температури";
+            default -> "Аварія контролера" + (code.isEmpty() ? "" : " (" + code + ")");
+        };
+    }
+
+    private static String errorText(String code) {
+        return switch (code) {
+            case "BAD_STEP" -> "некоректний крок";
+            case "BUSY" -> "контролер зайнятий (виконується протокол?)";
+            case "NO_PROTO" -> "протокол не завантажено";
+            case "BAD_STATE" -> "некоректна команда зміни статусу";
+            case "BAD_PARSE" -> "некоректні параметри команди";
+            case "BAD_PID" -> "некоректні значення PID";
+            case "BAD_INIT" -> "не вдала спроба створити новий протокол";
+            case "UNKNOWN" -> "невідома команда";
+            case "BUF_OVERFLOW" -> "команда довша ніж може вмістити буфер";
+            case "EMPTY_COM" -> "команда не містить жодного символу";
+            default -> code.isEmpty() ? "відмова" : code;
+        };
+    }
+
+    /** Раз на секунду: чекаємо відповідь або знімки стану, а контролер мовчить довше за ліміт — зв'язок втрачено. */
+    private void checkSilence() {
+        boolean expectingSomething = !waiting.isEmpty() || runState.get() != RunState.IDLE;   // на паузі знімки теж ідуть
+        if (expectingSomething && System.nanoTime() - lastRx > SILENCE_LIMIT_NANOS) {
+            log.error("Контролер не відповідає понад " + SILENCE_LIMIT_NANOS / 1_000_000_000L + " с");
+            connectionLost();
+        }
+    }
+
+    // =====================================================================
+    //  Протокол
+    // =====================================================================
+
+    private static List<String> stepLines(List<Protocol.Step> steps) {
+        List<String> lines = new ArrayList<>();
+        for (int i = 0; i < steps.size(); i++) {
+            Protocol.Step s = steps.get(i);
+            lines.add("STEP " + i + " " + Ui.num(s.target()) + " " + s.timeSec() + " " + Ui.num(s.maxDeviation()));
+        }
+        return lines;
+    }
+
+    /** Завантаження протоколу в пристрій. Відбувається асинхронно; результат — у журналі та в loaded(). */
+    public void uploadProtocol(Protocol protocol) {
+        if (!connected.get()) { log.error("Пристрій не підключено"); return; }
+        if (runState.get() != RunState.IDLE) { log.warn("Під час виконання завантажити протокол не можна"); return; }
+        if (uploading.get()) return;
+        uploading.set(true);
+        log.info("Завантаження протоколу №" + protocol.number() + " у контролер…");
+
+        List<String> lines = new ArrayList<>();
+        lines.add("PROTO " + Ui.num(protocol.pidP()) + " " + Ui.num(protocol.pidI()) + " "
+                + Ui.num(protocol.pidD()) + " " + protocol.steps().size());
+        lines.addAll(stepLines(protocol.steps()));
+        command("Завантаження протоколу", lines,
+                () -> {
+                    uploading.set(false);
+                    loaded.set(protocol);                          // тільки після «OK» — кнопка «Старт» стає активною лише тепер
+                    log.success("Протокол №" + protocol.number() + " «" + protocol.name() + "» завантажено");
+                },
+                () -> uploading.set(false));
+    }
+
+    public void updatePid(double p, double i, double d) {
+        if (loaded.get() == null) { log.error("Спочатку завантажте протокол"); return; }
+        command("Зміна PID", List.of("PID " + Ui.num(p) + " " + Ui.num(i) + " " + Ui.num(d)),
+                () -> {
+                    loaded.set(loaded.get().withPid(p, i, d));
+                    log.success("PID оновлено: P=" + Ui.num(p) + ", I=" + Ui.num(i) + ", D=" + Ui.num(d));
+                },
+                () -> {});
+    }
+
+    /**
+     * Замінює кроки в пристрої. currentStep і currentStepElapsedSec — звідки продовжувати
+     * (після поділу кроку це новий крок із нульовим часом).
+     */
+    public void updateSteps(List<Protocol.Step> steps, int currentStep, double currentStepElapsedSec) {
+        if (loaded.get() == null) { log.error("Спочатку завантажте протокол"); return; }
+        List<String> lines = new ArrayList<>();
+        lines.add("UPDATE " + steps.size() + " " + currentStep + " " + Ui.num(currentStepElapsedSec));
+        lines.addAll(stepLines(steps));
+        command("Зміна кроків", lines,
+                () -> loaded.set(loaded.get().withSteps(steps)),   // пристрій сам відкине зміни виконаних кроків
+                () -> {});
+    }
+
+    // =====================================================================
+    //  Керування виконанням
+    // =====================================================================
+
+    public void start() {
+        if (loaded.get() == null || runState.get() != RunState.IDLE || starting) return;
+        starting = true;     // до відповіді runState ще IDLE — без прапорця швидкий другий клік надіслав би друге START
+        command("Старт", List.of("START"),
+                () -> { starting = false; runState.set(RunState.RUNNING); },
+                () -> starting = false);
+    }
+
+    /** Пауза: заморожується лише хід протоколу. Вимірювання, регулятор і контроль допуску працюють далі. */
+    public void pause() {
+        if (runState.get() != RunState.RUNNING) return;
+        command("Пауза", List.of("PAUSE"), () -> { if (runState.get() == RunState.RUNNING) runState.set(RunState.PAUSED); }, () -> {});
+    }
+
+    public void resume() {
+        if (runState.get() != RunState.PAUSED) return;
+        command("Продовжити", List.of("RESUME"), () -> { if (runState.get() == RunState.PAUSED) runState.set(RunState.RUNNING); }, () -> {});
+    }
+
+    public void stop() {
+        if (runState.get() == RunState.IDLE) return;
+        command("Стоп", List.of("STOP"), () -> runState.set(RunState.IDLE), () -> {});
+    }
+}

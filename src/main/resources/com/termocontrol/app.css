@@ -1,0 +1,39 @@
+/* ===== Підключення: перше меню в рядку меню ===== */
+.conn-off  { -fx-text-fill: #e53935; -fx-font-weight: bold; }
+.conn-busy { -fx-text-fill: #fb8c00; -fx-font-weight: bold; }
+.conn-on   { -fx-text-fill: #43a047; -fx-font-weight: bold; }
+
+/* ===== Спливаючі повідомлення ===== */
+.toast {
+    -fx-padding: 8 14 8 14;
+    -fx-background-radius: 6;
+    -fx-text-fill: white;
+    -fx-font-size: 13px;
+    -fx-effect: dropshadow(gaussian, rgba(0,0,0,0.35), 8, 0.2, 0, 2);
+}
+.toast-info    { -fx-background-color: #455a64; }
+.toast-success { -fx-background-color: #2e7d32; }
+.toast-warn    { -fx-background-color: #ef6c00; }
+.toast-error   { -fx-background-color: #c62828; }
+
+/* ===== Вікно логу ===== */
+.table-row-cell.log-success > .table-cell { -fx-text-fill: #43a047; }
+.table-row-cell.log-warn > .table-cell    { -fx-text-fill: #fb8c00; }
+.table-row-cell.log-error > .table-cell   { -fx-text-fill: #e53935; -fx-font-weight: bold; }
+
+/* ===== Таблиця кроків ===== */
+.table-row-cell.step-done    { -fx-opacity: 0.5; }
+.table-row-cell.step-current { -fx-background-color: rgba(67, 160, 71, 0.30); }
+
+/* ===== Вікно зміни кроків поверх графіка ===== */
+.overlay-card {
+    -fx-background-color: -fx-base;
+    -fx-background-radius: 8;
+    -fx-border-color: derive(-fx-base, -30%);
+    -fx-border-radius: 8;
+    -fx-padding: 14;
+    -fx-effect: dropshadow(gaussian, rgba(0,0,0,0.45), 20, 0.2, 0, 4);
+}
+
+.hint { -fx-font-size: 11.5px; -fx-opacity: 0.75; }
+.info-strong { -fx-font-weight: bold; }

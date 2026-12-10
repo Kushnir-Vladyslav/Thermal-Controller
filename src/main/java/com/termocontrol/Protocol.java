@@ -1,44 +1,48 @@
 package com.termocontrol;
 
+import java.util.List;
 
-import javafx.beans.property.DoubleProperty;
-import javafx.beans.property.SimpleDoubleProperty;
-import javafx.beans.property.SimpleStringProperty;
-import javafx.beans.property.StringProperty;
-import javafx.collections.FXCollections;
-import javafx.collections.ObservableList;
+/**
+ * Протокол нагріву. Незмінний (record): тому протокол, завантажений у пристрій,
+ * ніколи не «зачепить» той, що лежить у списку протоколів, і навпаки.
+ */
+public record Protocol(int number, String name, String operator, String description,
+                       double pidP, double pidI, double pidD, List<Step> steps) {
 
-/** Протокол = назва + список кроків (цільова температура, швидкість нагріву, витримка). */
-public class Protocol {
+    /**
+     * target       — температура, °C
+     * timeSec      — крок 0: максимальний час очікування; інші кроки: за скільки секунд досягти target
+     * maxDeviation — допустиме відхилення, °C (після нього аварійне відключення); для кроку 0 не використовується
+     */
+    public record Step(double target, long timeSec, double maxDeviation) {
+        public Step withTarget(double v) { return new Step(v, timeSec, maxDeviation); }
+        public Step withTime(long v) { return new Step(target, v, maxDeviation); }
+        public Step withDeviation(double v) { return new Step(target, timeSec, v); }
+    }
 
-    public static class Step {
-        private final DoubleProperty targetTemp = new SimpleDoubleProperty();
-        private final DoubleProperty rampRate = new SimpleDoubleProperty();
-        private final DoubleProperty holdMinutes = new SimpleDoubleProperty();
+    public Protocol {
+        name = name == null ? "" : name.trim();
+        operator = operator == null ? "" : operator.trim();
+        description = description == null ? "" : description;
+        // крок 0 існує завжди
+        steps = (steps == null || steps.isEmpty()) ? List.of(new Step(0, 0, 0)) : List.copyOf(steps);
+    }
 
-        public Step(double targetTemp, double rampRate, double holdMinutes) {
-            this.targetTemp.set(targetTemp);
-            this.rampRate.set(rampRate);
-            this.holdMinutes.set(holdMinutes);
+    public Protocol withSteps(List<Step> newSteps) {
+        return new Protocol(number, name, operator, description, pidP, pidI, pidD, newSteps);
+    }
+
+    public Protocol withPid(double p, double i, double d) {
+        return new Protocol(number, name, operator, description, p, i, d, steps);
+    }
+
+    /** Перевірка кроків перед збереженням. Повертає текст помилки або null, якщо все гаразд. */
+    public static String checkSteps(List<Step> steps) {
+        for (int i = 0; i < steps.size(); i++) {
+            Step s = steps.get(i);
+            if (s.timeSec() <= 0) return "Крок " + i + ": час має бути більшим за 00:00:00";
+            if (i > 0 && s.maxDeviation() <= 0) return "Крок " + i + ": вкажіть максимальне відхилення (більше 0)";
         }
-
-        public DoubleProperty targetTempProperty() { return targetTemp; }
-        public DoubleProperty rampRateProperty() { return rampRate; }
-        public DoubleProperty holdMinutesProperty() { return holdMinutes; }
+        return null;
     }
-
-    private final StringProperty name = new SimpleStringProperty();
-    private final ObservableList<Step> steps = FXCollections.observableArrayList();
-
-    public Protocol(String name) {
-        this.name.set(name);
-    }
-
-    public StringProperty nameProperty() { return name; }
-    public String getName() { return name.get(); }
-    public ObservableList<Step> getSteps() { return steps; }
-
-    /** ListView і ComboBox показують саме цей текст. */
-    @Override
-    public String toString() { return getName(); }
 }

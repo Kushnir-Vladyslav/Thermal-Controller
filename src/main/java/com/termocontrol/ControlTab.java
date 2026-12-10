@@ -1,156 +1,225 @@
 package com.termocontrol;
 
-
-import javafx.animation.Animation;
-import javafx.animation.KeyFrame;
-import javafx.animation.Timeline;
-import javafx.application.Platform;
-import javafx.collections.ObservableList;
+import javafx.beans.binding.Bindings;
 import javafx.geometry.Insets;
 import javafx.geometry.Pos;
-import javafx.scene.chart.LineChart;
-import javafx.scene.chart.NumberAxis;
-import javafx.scene.chart.XYChart;
 import javafx.scene.control.Button;
-import javafx.scene.control.ComboBox;
 import javafx.scene.control.Label;
+import javafx.scene.control.MenuButton;
+import javafx.scene.control.MenuItem;
 import javafx.scene.control.Tab;
 import javafx.scene.layout.HBox;
 import javafx.scene.layout.Priority;
 import javafx.scene.layout.Region;
+import javafx.scene.layout.StackPane;
 import javafx.scene.layout.VBox;
-import javafx.util.Duration;
 
-/** Вкладка «Керування»: кнопки Старт/Пауза/Продовжити/Стоп + графік у реальному часі. */
+import java.util.List;
+
+/**
+ * Вкладка «Керування»: кнопки, дані про поточне виконання, графік у реальному часі
+ * та (поверх графіка) вікно зміни кроків під час виконання.
+ * Уся логіка запуску живе в RunManager, тут лише показ і виклики.
+ */
 public class ControlTab extends Tab {
 
-    private enum State { IDLE, RUNNING, PAUSED }
+    private final AppState state;
+    private final Device device;
+    private final RunManager run;
 
-    private State state = State.IDLE;
-
-    private final ComboBox<Protocol> protocolBox = new ComboBox<>();
     private final Button startBtn = new Button("▶ Старт");
     private final Button pauseBtn = new Button("⏸ Пауза");
     private final Button resumeBtn = new Button("⏯ Продовжити");
     private final Button stopBtn = new Button("⏹ Стоп");
-    private final Label statusLabel = new Label();
+    private final MenuButton paramsBtn = new MenuButton("Змінити параметри");
 
-    private final XYChart.Series<Number, Number> measuredSeries = new XYChart.Series<>();
-    private final XYChart.Series<Number, Number> setpointSeries = new XYChart.Series<>();
+    private final Label protocolLabel = new Label();
+    private final Label batchLabel = new Label();
+    private final Label stepLabel = new Label();
+    private final Label tempLabel = new Label();
+    private final Label stateLabel = new Label();
 
-    // --- імітація даних; видали, коли підключиш справжній Arduino ---
-    private double simTime = 0;
-    private final Timeline simulation;
+    private final RunChart chart = new RunChart();
 
-    public ControlTab(ObservableList<Protocol> protocols) {
+    private final StepsEditor stepsEditor;
+    private final Label overlayTitle = new Label();
+    private final Label overlayElapsed = new Label();
+    private final VBox overlay = new VBox(10);
+
+    public ControlTab(AppState state) {
         super("Керування");
+        this.state = state;
+        this.device = state.device;
+        this.run = state.run;
+        this.stepsEditor = new StepsEditor(state.log);
         setClosable(false);
 
-        // ---------- верхня панель керування ----------
-        protocolBox.setItems(protocols);
-        protocolBox.getSelectionModel().selectFirst();
-        protocolBox.valueProperty().addListener((obs, o, n) -> updateButtons());
-
+        // ---------- кнопки ----------
         Region spacer = new Region();
         HBox.setHgrow(spacer, Priority.ALWAYS);
-        HBox controls = new HBox(8, new Label("Протокол:"), protocolBox,
-                startBtn, pauseBtn, resumeBtn, stopBtn, spacer, statusLabel);
-        controls.setAlignment(Pos.CENTER_LEFT);
+        HBox buttons = new HBox(8, startBtn, pauseBtn, resumeBtn, stopBtn, spacer, paramsBtn);
+        buttons.setAlignment(Pos.CENTER_LEFT);
 
-        // ---------- графік ----------
-        NumberAxis xAxis = new NumberAxis();
-        xAxis.setLabel("Час, с");
-        NumberAxis yAxis = new NumberAxis();
-        yAxis.setLabel("Температура, °C");
-        yAxis.setForceZeroInRange(false);
+        MenuItem pidItem = new MenuItem("Змінити PID регулятор…");
+        MenuItem stepsItem = new MenuItem("Змінити протокол…");
+        pidItem.setOnAction(e -> editPid());
+        stepsItem.setOnAction(e -> openStepsOverlay());
+        paramsBtn.getItems().addAll(pidItem, stepsItem);
 
-        LineChart<Number, Number> chart = new LineChart<>(xAxis, yAxis);
-        chart.setAnimated(false);       // без анімації — плавніше при частому оновленні
-        chart.setCreateSymbols(false);  // без кружечків на кожній точці
-        measuredSeries.setName("Виміряна");
-        setpointSeries.setName("Задана");
-        chart.getData().add(measuredSeries);
-        chart.getData().add(setpointSeries);
-        VBox.setVgrow(chart, Priority.ALWAYS);
+        // Кнопки активні лише коли в пристрій успішно завантажено протокол
+        startBtn.disableProperty().bind(Bindings.createBooleanBinding(
+                () -> device.loaded().get() == null || !device.connected().get()
+                        || device.runState().get() != Device.RunState.IDLE,
+                device.loaded(), device.connected(), device.runState()));
+        pauseBtn.disableProperty().bind(Bindings.createBooleanBinding(
+                () -> device.runState().get() != Device.RunState.RUNNING, device.runState()));
+        resumeBtn.disableProperty().bind(Bindings.createBooleanBinding(
+                () -> device.runState().get() != Device.RunState.PAUSED, device.runState()));
+        stopBtn.disableProperty().bind(Bindings.createBooleanBinding(
+                () -> device.runState().get() == Device.RunState.IDLE, device.runState()));
+        paramsBtn.disableProperty().bind(device.loaded().isNull());
 
-        VBox root = new VBox(10, controls, chart);
+        startBtn.setOnAction(e -> run.start());
+        pauseBtn.setOnAction(e -> run.pause());
+        resumeBtn.setOnAction(e -> run.resume());
+        stopBtn.setOnAction(e -> run.stop());
+
+        // ---------- рядок стану ----------
+        HBox info = new HBox(24, protocolLabel, batchLabel, stepLabel, tempLabel, stateLabel);
+        info.setAlignment(Pos.CENTER_LEFT);
+        protocolLabel.getStyleClass().add("info-strong");
+        device.loaded().addListener((o, a, b) -> updateProtocolLabel());
+        state.activeBatch.addListener((o, a, b) -> updateBatchLabel());
+        device.runState().addListener((o, a, b) -> updateStateLabel());
+        resetReadout();
+        updateProtocolLabel();
+        updateBatchLabel();
+        updateStateLabel();
+
+        // ---------- підписка на дані запуску ----------
+        run.addStartListener(() -> { chart.clear(); resetReadout(); });
+        run.addSampleListener(this::onSample);
+        run.addFinishListener(() -> {
+            resetReadout();
+            stepsEditor.currentStepProperty().set(-1);
+            overlayElapsed.setText("");
+        });
+
+        StackPane chartPane = new StackPane(chart, buildOverlay());
+        VBox.setVgrow(chartPane, Priority.ALWAYS);
+
+        VBox root = new VBox(10, buttons, info, chartPane);
         root.setPadding(new Insets(10));
         setContent(root);
-
-        // ---------- імітація: точка кожні 0.5 с ----------
-        simulation = new Timeline(new KeyFrame(Duration.millis(500), e -> {
-            simTime += 0.5;
-            double setpoint = currentSetpoint();
-            double measured = 20 + (setpoint - 20) * (1 - Math.exp(-simTime / 60)) + (Math.random() - 0.5);
-            addPoint(simTime, measured, setpoint);
-        }));
-        simulation.setCycleCount(Animation.INDEFINITE);
-
-        // ---------- кнопки ----------
-        startBtn.setOnAction(e -> {
-            // TODO: надіслати в Arduino команду старту з параметрами протоколу
-            measuredSeries.getData().clear();
-            setpointSeries.getData().clear();
-            simTime = 0;
-            simulation.play();
-            setState(State.RUNNING);
-        });
-        pauseBtn.setOnAction(e -> {
-            // TODO: команда паузи в Arduino
-            simulation.pause();
-            setState(State.PAUSED);
-        });
-        resumeBtn.setOnAction(e -> {
-            // TODO: команда продовження в Arduino
-            simulation.play();
-            setState(State.RUNNING);
-        });
-        stopBtn.setOnAction(e -> {
-            // TODO: команда зупинки в Arduino
-            simulation.stop();
-            setState(State.IDLE);
-        });
-
-        updateButtons();
     }
 
-    /**
-     * Головний метод для графіка: додає одну точку.
-     * Можна викликати з будь-якого потоку (наприклад, з потоку, що читає COM-порт).
-     */
-    public void addPoint(double timeSec, double measuredTemp, double setpointTemp) {
-        if (!Platform.isFxApplicationThread()) {
-            Platform.runLater(() -> addPoint(timeSec, measuredTemp, setpointTemp));
+    /** Новий знімок від пристрою (приходить регулярно, також на паузі). */
+    private void onSample(Device.Telemetry t) {
+        Protocol p = device.loaded().get();
+        int total = p == null ? 0 : p.steps().size();
+        stepLabel.setText("Крок: " + t.step() + " (усього " + total + ")" + (t.paused() ? ", пауза" : ""));
+        tempLabel.setText("T: " + String.format("%.1f", t.temperature()) + " °C (задана " + String.format("%.1f", t.setpoint()) + ")");
+        chart.add(t);
+        if (overlay.isVisible()) refreshOverlayInfo(t);
+    }
+
+    // =====================================================================
+    //  Вікно зміни кроків (поверх графіка)
+    // =====================================================================
+
+    private VBox buildOverlay() {
+        overlayTitle.getStyleClass().add("info-strong");
+        Label note = new Label("Виконані кроки заблоковані. Час поточного кроку — його ПОВНА тривалість: якщо його змінити, "
+                + "крок розділиться на виконану частину і новий крок від поточного стану до нових параметрів "
+                + "за час, що лишився. Наступні кроки можна змінювати, додавати й видаляти. "
+                + "Збережений протокол у вкладці «Протоколи» не змінюється.");
+        note.setWrapText(true);
+        note.setMinHeight(Region.USE_PREF_SIZE);
+        note.getStyleClass().add("hint");
+
+        Button save = new Button("Зберегти зміни");
+        Button cancel = new Button("Скасувати");
+        save.setOnAction(e -> saveSteps());
+        cancel.setOnAction(e -> overlay.setVisible(false));
+
+        VBox.setVgrow(stepsEditor, Priority.ALWAYS);
+        overlay.getChildren().addAll(overlayTitle, overlayElapsed, note, stepsEditor, new HBox(8, save, cancel));
+        overlay.getStyleClass().add("overlay-card");
+        overlay.setMaxSize(700, 500);
+        overlay.setVisible(false);
+        overlay.managedProperty().bind(overlay.visibleProperty());
+        StackPane.setAlignment(overlay, Pos.CENTER);
+        return overlay;
+    }
+
+    private void openStepsOverlay() {
+        Protocol p = device.loaded().get();
+        if (p == null) return;
+        stepsEditor.setSteps(p.steps());
+        stepsEditor.editableProperty().set(true);
+        stepsEditor.currentStepProperty().set(run.currentStep());
+        overlayTitle.setText("Кроки поточного виконання — протокол №" + p.number() + " «" + p.name() + "»");
+        refreshOverlayInfo(run.last());
+        overlay.setVisible(true);
+    }
+
+    /** Показує, скільки вже минуло в поточному кроці (потрібно для змін: від цього залежить поділ кроку). */
+    private void refreshOverlayInfo(Device.Telemetry t) {
+        Protocol p = device.loaded().get();
+        stepsEditor.currentStepProperty().set(run.currentStep());
+        if (t == null || p == null || !run.active() || t.step() >= p.steps().size()) {
+            overlayElapsed.setText("Виконання не йде: усі кроки можна змінювати");
             return;
         }
-        measuredSeries.getData().add(new XYChart.Data<>(timeSec, measuredTemp));
-        setpointSeries.getData().add(new XYChart.Data<>(timeSec, setpointTemp));
+        overlayElapsed.setText("Крок " + t.step() + ": минуло " + Ui.duration(Math.round(t.stepT()))
+                + " із " + Ui.duration(p.steps().get(t.step()).timeSec()) + (t.paused() ? " (пауза)" : ""));
     }
 
-    private double currentSetpoint() {
-        Protocol p = protocolBox.getValue();
-        if (p != null && !p.getSteps().isEmpty()) {
-            return p.getSteps().get(0).targetTempProperty().get();
+    private void saveSteps() {
+        String error = run.applyStepEdit(stepsEditor.getSteps());
+        if (error != null) {
+            state.log.error(error);
+            return;
         }
-        return 80;
+        overlay.setVisible(false);
     }
 
-    private void setState(State newState) {
-        state = newState;
-        updateButtons();
+    // =====================================================================
+    //  PID
+    // =====================================================================
+
+    private void editPid() {
+        Protocol p = device.loaded().get();
+        if (p == null) return;
+        PidDialog.show(state, "PID регулятор", "Протокол №" + p.number() + " «" + p.name() + "»",
+                        new Settings.Pid(p.pidP(), p.pidI(), p.pidD()))
+                .ifPresent(run::changePid);
     }
 
-    private void updateButtons() {
-        startBtn.setDisable(state != State.IDLE || protocolBox.getValue() == null);
-        pauseBtn.setDisable(state != State.RUNNING);
-        resumeBtn.setDisable(state != State.PAUSED);
-        stopBtn.setDisable(state == State.IDLE);
-        protocolBox.setDisable(state != State.IDLE); // не міняти протокол під час роботи
-        statusLabel.setText("Стан: " + switch (state) {
+    // =====================================================================
+    //  Підписи
+    // =====================================================================
+
+    private void resetReadout() {
+        stepLabel.setText("Крок: —");
+        tempLabel.setText("T: —");
+    }
+
+    private void updateProtocolLabel() {
+        Protocol p = device.loaded().get();
+        protocolLabel.setText(p == null ? "Протокол: не завантажено" : "Протокол: №" + p.number() + " — " + p.name());
+    }
+
+    private void updateBatchLabel() {
+        int batch = state.activeBatch.get();
+        batchLabel.setText("Batch: " + (batch == 0 ? "—" : "№" + batch));
+    }
+
+    private void updateStateLabel() {
+        stateLabel.setText("Стан: " + switch (device.runState().get()) {
             case IDLE -> "зупинено";
             case RUNNING -> "працює";
             case PAUSED -> "пауза";
         });
     }
 }
-

@@ -4,6 +4,12 @@ module com.termocontrol {
 
     requires org.controlsfx.controls;
 
-    opens com.termocontrol to javafx.fxml;
+    requires com.google.gson;
+    requires java.desktop;
+    requires com.fazecast.jSerialComm;
+
+    opens com.termocontrol to javafx.fxml, com.google.gson;
+
     exports com.termocontrol;
+
 }
