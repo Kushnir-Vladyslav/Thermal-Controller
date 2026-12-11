@@ -440,6 +440,9 @@ public class Device {
                     + (s == null ? "допуск" : Ui.num(s.maxDeviation()) + " °C");
             case "TIMEOUT" -> s == null ? "Крок 0: задану температуру не досягнуто за відведений час"
                     : "Крок 0: температуру " + Ui.num(s.target()) + " °C не досягнуто за " + Ui.duration(s.timeSec());
+            case "PRC" -> "Обрив: термопара не підключена";
+            case "SCGRN" -> "Коротке замикання на GND термодатчика";
+            case "SCVCC" -> "Коротке замикання на VCC термодатчика";
             case "SENSOR" -> "Несправність датчика температури";
             default -> "Аварія контролера" + (code.isEmpty() ? "" : " (" + code + ")");
         };

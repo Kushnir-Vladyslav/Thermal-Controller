@@ -1,0 +1,37 @@
+#pragma once
+
+#include "COM.h"
+#include "PWM.h"
+#include "PID.h"
+#include "Status.h"
+#include "Protocol.h"
+#include "Thermocouple.h"
+
+
+#include "Arduino.h"
+
+
+extern const COM com;
+
+extern char* last_error;
+
+extern Status status;
+
+extern Protocol protocol;
+
+extern PID pid;
+
+extern Thermocouple thermocouple;
+
+extern PWM pwm;
+
+extern uint16_t current_temperature;
+extern uint16_t setpoint_temperature;
+
+extern uint32_t total_time;
+extern uint32_t protocol_time;
+extern uint32_t loop_time;
+
+
+void restart();
+

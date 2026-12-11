@@ -5,32 +5,26 @@
   </component>
   <component name="ChangeListManager">
     <list default="true" id="eab79a09-ef60-49d3-943d-bbd6f805d19d" name="Changes" comment="first">
-      <change afterPath="$PROJECT_DIR$/src/main/java/com/termocontrol/AppLog.java" afterDir="false" />
-      <change afterPath="$PROJECT_DIR$/src/main/java/com/termocontrol/AppState.java" afterDir="false" />
-      <change afterPath="$PROJECT_DIR$/src/main/java/com/termocontrol/Device.java" afterDir="false" />
-      <change afterPath="$PROJECT_DIR$/src/main/java/com/termocontrol/FocusCommitCell.java" afterDir="false" />
-      <change afterPath="$PROJECT_DIR$/src/main/java/com/termocontrol/HistoryEntry.java" afterDir="false" />
-      <change afterPath="$PROJECT_DIR$/src/main/java/com/termocontrol/HistoryViewer.java" afterDir="false" />
-      <change afterPath="$PROJECT_DIR$/src/main/java/com/termocontrol/LogWindow.java" afterDir="false" />
-      <change afterPath="$PROJECT_DIR$/src/main/java/com/termocontrol/PidDialog.java" afterDir="false" />
-      <change afterPath="$PROJECT_DIR$/src/main/java/com/termocontrol/RunChart.java" afterDir="false" />
-      <change afterPath="$PROJECT_DIR$/src/main/java/com/termocontrol/RunManager.java" afterDir="false" />
-      <change afterPath="$PROJECT_DIR$/src/main/java/com/termocontrol/RunRecorder.java" afterDir="false" />
-      <change afterPath="$PROJECT_DIR$/src/main/java/com/termocontrol/Settings.java" afterDir="false" />
-      <change afterPath="$PROJECT_DIR$/src/main/java/com/termocontrol/StepsEditor.java" afterDir="false" />
-      <change afterPath="$PROJECT_DIR$/src/main/java/com/termocontrol/Storage.java" afterDir="false" />
-      <change afterPath="$PROJECT_DIR$/src/main/java/com/termocontrol/Ui.java" afterDir="false" />
-      <change afterPath="$PROJECT_DIR$/src/main/resources/com/termocontrol/app.css" afterDir="false" />
-      <change afterPath="$PROJECT_DIR$/src/main/resources/com/termocontrol/dark.css" afterDir="false" />
+      <change afterPath="$PROJECT_DIR$/Arduino Firmware/TermoController/COM.cpp" afterDir="false" />
+      <change afterPath="$PROJECT_DIR$/Arduino Firmware/TermoController/COM.h" afterDir="false" />
+      <change afterPath="$PROJECT_DIR$/Arduino Firmware/TermoController/Device_state.cpp" afterDir="false" />
+      <change afterPath="$PROJECT_DIR$/Arduino Firmware/TermoController/Device_state.h" afterDir="false" />
+      <change afterPath="$PROJECT_DIR$/Arduino Firmware/TermoController/PID.cpp" afterDir="false" />
+      <change afterPath="$PROJECT_DIR$/Arduino Firmware/TermoController/PID.h" afterDir="false" />
+      <change afterPath="$PROJECT_DIR$/Arduino Firmware/TermoController/PWM.cpp" afterDir="false" />
+      <change afterPath="$PROJECT_DIR$/Arduino Firmware/TermoController/PWM.h" afterDir="false" />
+      <change afterPath="$PROJECT_DIR$/Arduino Firmware/TermoController/Protocol.cpp" afterDir="false" />
+      <change afterPath="$PROJECT_DIR$/Arduino Firmware/TermoController/Protocol.h" afterDir="false" />
+      <change afterPath="$PROJECT_DIR$/Arduino Firmware/TermoController/Status.h" afterDir="false" />
+      <change afterPath="$PROJECT_DIR$/Arduino Firmware/TermoController/Step.cpp" afterDir="false" />
+      <change afterPath="$PROJECT_DIR$/Arduino Firmware/TermoController/Step.h" afterDir="false" />
+      <change afterPath="$PROJECT_DIR$/Arduino Firmware/TermoController/TermoController.ino" afterDir="false" />
+      <change afterPath="$PROJECT_DIR$/Arduino Firmware/TermoController/Thermocouple.cpp" afterDir="false" />
+      <change afterPath="$PROJECT_DIR$/Arduino Firmware/TermoController/Thermocouple.h" afterDir="false" />
+      <change afterPath="$PROJECT_DIR$/Arduino Firmware/TermoController/Utile.cpp" afterDir="false" />
+      <change afterPath="$PROJECT_DIR$/Arduino Firmware/TermoController/Utile.h" afterDir="false" />
       <change beforePath="$PROJECT_DIR$/.idea/workspace.xml" beforeDir="false" afterPath="$PROJECT_DIR$/.idea/workspace.xml" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/pom.xml" beforeDir="false" afterPath="$PROJECT_DIR$/pom.xml" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/src/main/java/com/termocontrol/ControlTab.java" beforeDir="false" afterPath="$PROJECT_DIR$/src/main/java/com/termocontrol/ControlTab.java" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/src/main/java/com/termocontrol/HistoryTab.java" beforeDir="false" afterPath="$PROJECT_DIR$/src/main/java/com/termocontrol/HistoryTab.java" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/src/main/java/com/termocontrol/MainApp.java" beforeDir="false" afterPath="$PROJECT_DIR$/src/main/java/com/termocontrol/MainApp.java" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/src/main/java/com/termocontrol/Protocol.java" beforeDir="false" afterPath="$PROJECT_DIR$/src/main/java/com/termocontrol/Protocol.java" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/src/main/java/com/termocontrol/ProtocolsTab.java" beforeDir="false" afterPath="$PROJECT_DIR$/src/main/java/com/termocontrol/ProtocolsTab.java" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/src/main/java/module-info.java" beforeDir="false" afterPath="$PROJECT_DIR$/src/main/java/module-info.java" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/src/main/resources/com/termocontrol/hello-view.fxml" beforeDir="false" />
+      <change beforePath="$PROJECT_DIR$/src/main/java/com/termocontrol/Device.java" beforeDir="false" afterPath="$PROJECT_DIR$/src/main/java/com/termocontrol/Device.java" afterDir="false" />
     </list>
     <option name="SHOW_DIALOG" value="false" />
     <option name="HIGHLIGHT_CONFLICTS" value="true" />
@@ -104,7 +98,15 @@
       <option name="project" value="LOCAL" />
       <updated>1793300331789</updated>
     </task>
-    <option name="localTasksCounter" value="2" />
+    <task id="LOCAL-00002" summary="first">
+      <option name="closed" value="true" />
+      <created>1796893492038</created>
+      <option name="number" value="00002" />
+      <option name="presentableId" value="LOCAL-00002" />
+      <option name="project" value="LOCAL" />
+      <updated>1796893492038</updated>
+    </task>
+    <option name="localTasksCounter" value="3" />
     <servers />
   </component>
   <component name="VcsManagerConfiguration">
