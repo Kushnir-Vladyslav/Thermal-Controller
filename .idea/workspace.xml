@@ -4,27 +4,11 @@
     <option name="autoReloadType" value="SELECTIVE" />
   </component>
   <component name="ChangeListManager">
-    <list default="true" id="eab79a09-ef60-49d3-943d-bbd6f805d19d" name="Changes" comment="first">
-      <change afterPath="$PROJECT_DIR$/Arduino Firmware/TermoController/COM.cpp" afterDir="false" />
-      <change afterPath="$PROJECT_DIR$/Arduino Firmware/TermoController/COM.h" afterDir="false" />
-      <change afterPath="$PROJECT_DIR$/Arduino Firmware/TermoController/Device_state.cpp" afterDir="false" />
-      <change afterPath="$PROJECT_DIR$/Arduino Firmware/TermoController/Device_state.h" afterDir="false" />
-      <change afterPath="$PROJECT_DIR$/Arduino Firmware/TermoController/PID.cpp" afterDir="false" />
-      <change afterPath="$PROJECT_DIR$/Arduino Firmware/TermoController/PID.h" afterDir="false" />
-      <change afterPath="$PROJECT_DIR$/Arduino Firmware/TermoController/PWM.cpp" afterDir="false" />
-      <change afterPath="$PROJECT_DIR$/Arduino Firmware/TermoController/PWM.h" afterDir="false" />
-      <change afterPath="$PROJECT_DIR$/Arduino Firmware/TermoController/Protocol.cpp" afterDir="false" />
-      <change afterPath="$PROJECT_DIR$/Arduino Firmware/TermoController/Protocol.h" afterDir="false" />
-      <change afterPath="$PROJECT_DIR$/Arduino Firmware/TermoController/Status.h" afterDir="false" />
-      <change afterPath="$PROJECT_DIR$/Arduino Firmware/TermoController/Step.cpp" afterDir="false" />
-      <change afterPath="$PROJECT_DIR$/Arduino Firmware/TermoController/Step.h" afterDir="false" />
-      <change afterPath="$PROJECT_DIR$/Arduino Firmware/TermoController/TermoController.ino" afterDir="false" />
-      <change afterPath="$PROJECT_DIR$/Arduino Firmware/TermoController/Thermocouple.cpp" afterDir="false" />
-      <change afterPath="$PROJECT_DIR$/Arduino Firmware/TermoController/Thermocouple.h" afterDir="false" />
-      <change afterPath="$PROJECT_DIR$/Arduino Firmware/TermoController/Utile.cpp" afterDir="false" />
-      <change afterPath="$PROJECT_DIR$/Arduino Firmware/TermoController/Utile.h" afterDir="false" />
+    <list default="true" id="eab79a09-ef60-49d3-943d-bbd6f805d19d" name="Changes" comment="Firmware">
       <change beforePath="$PROJECT_DIR$/.idea/workspace.xml" beforeDir="false" afterPath="$PROJECT_DIR$/.idea/workspace.xml" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/src/main/java/com/termocontrol/Device.java" beforeDir="false" afterPath="$PROJECT_DIR$/src/main/java/com/termocontrol/Device.java" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/Arduino Firmware/TermoController/PWM.cpp" beforeDir="false" afterPath="$PROJECT_DIR$/Arduino Firmware/TermoController/PWM.cpp" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/Arduino Firmware/TermoController/Protocol.cpp" beforeDir="false" afterPath="$PROJECT_DIR$/Arduino Firmware/TermoController/Protocol.cpp" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/Arduino Firmware/TermoController/TermoController.ino" beforeDir="false" afterPath="$PROJECT_DIR$/Arduino Firmware/TermoController/TermoController.ino" afterDir="false" />
     </list>
     <option name="SHOW_DIALOG" value="false" />
     <option name="HIGHLIGHT_CONFLICTS" value="true" />
@@ -106,11 +90,20 @@
       <option name="project" value="LOCAL" />
       <updated>1796893492038</updated>
     </task>
-    <option name="localTasksCounter" value="3" />
+    <task id="LOCAL-00003" summary="Firmware">
+      <option name="closed" value="true" />
+      <created>1797018374458</created>
+      <option name="number" value="00003" />
+      <option name="presentableId" value="LOCAL-00003" />
+      <option name="project" value="LOCAL" />
+      <updated>1797018374458</updated>
+    </task>
+    <option name="localTasksCounter" value="4" />
     <servers />
   </component>
   <component name="VcsManagerConfiguration">
     <MESSAGE value="first" />
-    <option name="LAST_COMMIT_MESSAGE" value="first" />
+    <MESSAGE value="Firmware" />
+    <option name="LAST_COMMIT_MESSAGE" value="Firmware" />
   </component>
 </project>

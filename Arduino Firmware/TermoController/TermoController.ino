@@ -24,7 +24,7 @@ void loop() {
   //   Serial.println(thermocouple.get_error());
   // }
 
-  if(status == Status::Run && status == Status::Pause){
+  if(status == Status::Run || status == Status::Pause){
     thermocouple.compute();
     protocol.compute();
     pid.compute();
@@ -37,16 +37,16 @@ void loop() {
 
 uint32_t prev_sistem_time = 0;
 void time_comp(){
-  uint32_t time = millis();
-  if(prev_sistem_time == 0) prev_sistem_time = time;
+  uint32_t now = millis();
+  if(prev_sistem_time == 0) prev_sistem_time = now;
 
-  loop_time = prev_sistem_time - time;
-  prev_sistem_time = time;
+  loop_time = now - prev_sistem_time;
+  prev_sistem_time = now;
 
-  if(status == Status::Run && status == Status::Pause) {
-    total_time += time;
+  if(status == Status::Run || status == Status::Pause) {
+    total_time += loop_time;
   }
   if(status == Status::Run) {
-    protocol_time += time;
+    protocol_time += loop_time;
   }
 }

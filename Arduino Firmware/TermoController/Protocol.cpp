@@ -87,7 +87,7 @@ bool Protocol::set_step(int step_num, Step step){
       delete[] this->steps;
     }
 
-    this->steps = this->prep_steps_vait;
+    this->steps = this->prep_steps;
     this->prep_steps_vait = NULL;
     this->num_steps = this->prep_steps_vait;
 

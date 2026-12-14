@@ -13,7 +13,7 @@ bool PWM::set_time_on(uint16_t time_on){
 }
 
 void PWM::compute(){
-  if(status != Status::Run && status != Status::Pause) return;
+  if( ) return;
   this->time_total += loop_time;
 
   digitalWrite(PWM::SSR_PIN, this->time_total % PWM::WINDOW < this->time_on ? HIGH : LOW);
@@ -22,4 +22,6 @@ void PWM::compute(){
 void PWM::stop(){
   time_total = 0;
   time_on = 0;
+
+  digitalWrite(PWM::SSR_PIN, LOW);
 }
