@@ -32,6 +32,9 @@ extern uint32_t total_time;
 extern uint32_t protocol_time;
 extern uint32_t loop_time;
 
+extern uint8_t curent_step;
+extern uint32_t curent_step_time;
+
 
 void restart();
 

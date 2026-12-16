@@ -6,24 +6,22 @@
 bool Protocol::clear(){
   if(status == Status::Off || status == Status::Stop || status == Status::Finished || status == Status::Emergency){
 
-    if (steps != NULL) {
-      delete[] steps;
+    if (this->steps != NULL) {
+      delete[] this->steps;
     }
-    steps = NULL;
-    num_steps = 0;
-    is_zero_step_done = false;
-    protocol_time = 0;
+    this->steps = NULL;
+    this->num_steps = 0;
+    this->is_zero_step_done = false;
+    this->zero_step_time = 0;
 
-    total_time = 0;
-
-    if (prep_steps != NULL) {
-      delete[] prep_steps;
+    if (this->prep_steps != NULL) {
+      delete[] this->prep_steps;
     }
-    prep_steps = NULL;
-    prep_steps_vait = 0;
-    prep_steps_done = 0;
-    is_change_current = false;
-    chage_step = 0;
+    this->prep_steps = NULL;
+    this->prep_steps_vait = 0;
+    this->prep_steps_done = 0;
+    this->is_change_current = false;
+    this->chage_step = 0;
 
     status = Status::Init;
     return true;
@@ -32,14 +30,14 @@ bool Protocol::clear(){
 }
 
 void Protocol::reset_initiation(){
-    if (prep_steps != NULL) {
-      delete[] prep_steps;
+    if (this->prep_steps != NULL) {
+      delete[] this->prep_steps;
     }
-    prep_steps = NULL;
-    prep_steps_vait = 0;
-    prep_steps_done = 0;
-    is_change_current = false;
-    chage_step = 0;
+    this->prep_steps = NULL;
+    this->prep_steps_vait = 0;
+    this->prep_steps_done = 0;
+    this->is_change_current = false;
+    this->chage_step = 0;
 }
 
 bool Protocol::init_new_protocol(int num_steps){
@@ -101,5 +99,30 @@ bool Protocol::set_step(int step_num, Step step){
 
   return true;
 }
+
+void Protocol::compute(){
+  if(status != Status::Run && status != Status::Pause) return;
+
+  if(!this->is_zero_step_done){
+    setpoint_temperature = this->steps[0].target_temp;
+    curent_step = 0;
+    curent_step_time = protocol_time;
+
+    if(current_temperature >= this->steps[0].target_temp){
+      this->is_zero_step_done = true;
+      this->zero_step_time = protocol_time;
+    }
+    if(protocol_time >= this->steps[0].time_sec){
+      status = Status::Emergency;
+      last_error = "TIMEOUT";
+    }
+  }
+  if(this->is_zero_step_done){
+
+
+  }
+
+}
+
 
 

@@ -6,8 +6,10 @@
   <component name="ChangeListManager">
     <list default="true" id="eab79a09-ef60-49d3-943d-bbd6f805d19d" name="Changes" comment="Firmware">
       <change beforePath="$PROJECT_DIR$/.idea/workspace.xml" beforeDir="false" afterPath="$PROJECT_DIR$/.idea/workspace.xml" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/Arduino Firmware/TermoController/PWM.cpp" beforeDir="false" afterPath="$PROJECT_DIR$/Arduino Firmware/TermoController/PWM.cpp" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/Arduino Firmware/TermoController/Device_state.cpp" beforeDir="false" afterPath="$PROJECT_DIR$/Arduino Firmware/TermoController/Device_state.cpp" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/Arduino Firmware/TermoController/Device_state.h" beforeDir="false" afterPath="$PROJECT_DIR$/Arduino Firmware/TermoController/Device_state.h" afterDir="false" />
       <change beforePath="$PROJECT_DIR$/Arduino Firmware/TermoController/Protocol.cpp" beforeDir="false" afterPath="$PROJECT_DIR$/Arduino Firmware/TermoController/Protocol.cpp" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/Arduino Firmware/TermoController/Protocol.h" beforeDir="false" afterPath="$PROJECT_DIR$/Arduino Firmware/TermoController/Protocol.h" afterDir="false" />
       <change beforePath="$PROJECT_DIR$/Arduino Firmware/TermoController/TermoController.ino" beforeDir="false" afterPath="$PROJECT_DIR$/Arduino Firmware/TermoController/TermoController.ino" afterDir="false" />
     </list>
     <option name="SHOW_DIALOG" value="false" />
@@ -25,21 +27,38 @@
   <component name="Git.Settings">
     <option name="RECENT_GIT_ROOT_PATH" value="$PROJECT_DIR$" />
   </component>
+  <component name="GitHubPullRequestSearchHistory"><![CDATA[{
+  "lastFilter": {
+    "state": "OPEN",
+    "assignee": "Kushnir-Vladyslav"
+  }
+}]]></component>
+  <component name="GithubPullRequestsUISettings"><![CDATA[{
+  "selectedUrlAndAccountId": {
+    "url": "https://github.com/Kushnir-Vladyslav/Thermal-Controller.git",
+    "accountId": "ae72aae7-7d63-4208-8d59-9d2ecff2765a"
+  }
+}]]></component>
+  <component name="ProjectColorInfo"><![CDATA[{
+  "associatedIndex": 7
+}]]></component>
   <component name="ProjectId" id="3LN6kE3m5MjiBVELxSbA3wZTR9z" />
   <component name="ProjectLevelVcsManager" settingsEditedManually="true" />
   <component name="ProjectViewState">
     <option name="hideEmptyMiddlePackages" value="true" />
     <option name="showLibraryContents" value="true" />
   </component>
-  <component name="PropertiesComponent">{
-  &quot;keyToString&quot;: {
-    &quot;RunOnceActivity.OpenProjectViewOnStart&quot;: &quot;true&quot;,
-    &quot;RunOnceActivity.ShowReadmeOnStart&quot;: &quot;true&quot;,
-    &quot;git-widget-placeholder&quot;: &quot;master&quot;,
-    &quot;ignore.virus.scanning.warn.message&quot;: &quot;true&quot;,
-    &quot;settings.editor.selected.configurable&quot;: &quot;reference.settings.project.maven.repository.indices&quot;
+  <component name="PropertiesComponent"><![CDATA[{
+  "keyToString": {
+    "RunOnceActivity.OpenProjectViewOnStart": "true",
+    "RunOnceActivity.ShowReadmeOnStart": "true",
+    "RunOnceActivity.git.unshallow": "true",
+    "git-widget-placeholder": "master",
+    "ignore.virus.scanning.warn.message": "true",
+    "kotlin-language-version-configured": "true",
+    "settings.editor.selected.configurable": "reference.settings.project.maven.repository.indices"
   }
-}</component>
+}]]></component>
   <component name="RecentsManager">
     <key name="MoveFile.RECENT_KEYS">
       <recent name="C:\Users\vlad9\IdeaProjects\TermoControl\src\main\java\com\termocontrol" />
@@ -100,6 +119,17 @@
     </task>
     <option name="localTasksCounter" value="4" />
     <servers />
+  </component>
+  <component name="Vcs.Log.Tabs.Properties">
+    <option name="TAB_STATES">
+      <map>
+        <entry key="MAIN">
+          <value>
+            <State />
+          </value>
+        </entry>
+      </map>
+    </option>
   </component>
   <component name="VcsManagerConfiguration">
     <MESSAGE value="first" />

@@ -9,9 +9,7 @@ private:
   Step* steps = NULL;
   uint8_t num_steps = 0;
   bool is_zero_step_done = false;
-  uint64_t protocol_time = 0;
-
-  uint64_t total_time = 0;
+  uint8_t zero_step_time = 0;
 
   Step* prep_steps = NULL;
   uint8_t prep_steps_vait = 0;

@@ -13,7 +13,7 @@ void setup() {
 
 void loop() {
   
-  time_comp();
+  time_comp(); // (evere): loop_time; (Run & Pause): total_time; (Run): protocol_time;
   com.chekCOM();
   
   double tempr;
@@ -25,8 +25,8 @@ void loop() {
   // }
 
   if(status == Status::Run || status == Status::Pause){
-    thermocouple.compute();
-    protocol.compute();
+    thermocouple.compute(); //(ok): current_temperature; (err): current_temperature = 0, err, status; (t<0): current_temperature = 0;
+    protocol.compute(); //(ok): current_temperature, setpoint_temperature, curent_step, curent_step_time; (err): status;
     pid.compute();
     pwm.compute();
     // телеметрія
