@@ -16,7 +16,10 @@ void loop() {
   time_comp(); // (evere): loop_time; (Run & Pause): total_time; (Run): protocol_time;
   com.chekCOM();
   
-  double tempr;
+  double tempr = 0;
+
+    thermocouple.get_temperature(tempr);
+    Serial.println(tempr);
 
   // if(thermocouple.get_temperature(tempr)) {
   //   Serial.println(tempr);
