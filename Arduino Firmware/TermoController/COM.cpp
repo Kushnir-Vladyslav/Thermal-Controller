@@ -19,7 +19,7 @@ void COM::parsComand(){
   } else if(strcmp(command, "STEP") == 0){ //завантаження кроків
     set_step();
   } else if(strcmp(command, "PID") == 0){ //оновлення PID контролерру
-    OK();
+    set_pid();
   } else if(strcmp(command, "START") == 0){ //Почати
     if (status == Status::Idle){
       status = Status::Run;
@@ -46,6 +46,8 @@ void COM::parsComand(){
   } else if(strcmp(command, "STOP") == 0){ //Зупинити
     if (status == Status::Pause || status == Status::Run){
       status = Status::Stop;
+      telemetry.compute();
+      restart();
       OK();
     } else {
       ERR("BAD_STATE");
@@ -121,6 +123,38 @@ void COM::protocol_init(){
   OK();
 }
 
+void COM::protocol_update(){
+  if(!(status == Status::Run || status == Status::Pause)){
+    ERR("BAD_STATE");
+    return;
+  }
+
+  ERR("DotRealise");
+
+  double p, i, d;
+  int size;
+
+  if(!parse_double(strtok(NULL, DELIM), p) ||
+    !parse_double(strtok(NULL, DELIM), i) ||
+    !parse_double(strtok(NULL, DELIM), d) ||
+    !parse_int16(strtok(NULL, DELIM), size)) {
+      ERR("BAD_PARSE");
+      return;
+  }
+
+  if(!pid.set(p, i, d)){
+    ERR("BAD_PID");
+    return;
+  }
+
+  if(!protocol.init_new_protocol(size)){
+    ERR("BAD_INIT");
+    return;
+  }
+
+  OK();
+}
+
 void COM::set_step(){
   int num_step;
   uint32_t step_time;
@@ -137,15 +171,32 @@ void COM::set_step(){
   uint16_t converted_temp, converted_err;
   Step step;
 
-  if(num_step < 0 || step_time == 0 || temp < 1 || (err < 1 && num_step != 0) ||
+  if(num_step < 0 || step_time == 0 || temp < 1 || (num_step != 0 && err < 10) ||
       !Utile::cast_double_to_uint16_x10(temp, converted_temp) || !Utile::cast_double_to_uint16_x10(err, converted_err) ||
-      !step.set(step_time, converted_temp, converted_err) ||
+      ((num_step != 0) ? !step.set(step_time, converted_temp, converted_err) : step.set_zero_step(step_time, converted_temp)) ||
       !protocol.set_step(num_step, step)){
     ERR("BAD_STEP");
     return;
   }
 
   OK();
+}
+
+void COM::set_pid(){
+  double p, i, d;
+
+    if(!parse_double(strtok(NULL, DELIM), p) ||
+    !parse_double(strtok(NULL, DELIM), i) ||
+    !parse_double(strtok(NULL, DELIM), d)) {
+      ERR("BAD_PARSE");
+      return;
+  }
+
+  if(pid.set(p, i, d)){
+    OK();
+  } else {
+    ERR("BAD_PID");
+  }
 }
 
 bool COM::parse_uint32(const char* s, uint32_t& out){

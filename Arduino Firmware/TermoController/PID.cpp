@@ -18,16 +18,16 @@ void PID::compute(){
   if(delta >= PID::STEP){
     this->last_time = this->time;
 
-    int error = current_temperature - setpoint_temperature;
+    double error = (double)setpoint_temperature - (double)current_temperature;
     double p = this->kp * error;
 
     integr += (this->ki * error * delta) / 1000;
     integr = max(0, min(integr, PWM::WINDOW));
 
-    double d = (prev_temper != 0) ? - this->kd * (current_temperature - prev_temper) / ((double)delta / 1000) : 0;
+    double d = (prev_temper != 0) ? - this->kd * ((double)current_temperature - (double)prev_temper) / ((double)delta / 1000) : 0;
     prev_temper = current_temperature;
 
-    pwm = max(0, min(p + integer + d, PWM::WINDOW))
+    pwm.set_time_on(max(0, min(p + integr + d, PWM::WINDOW)));
   }
 }
 

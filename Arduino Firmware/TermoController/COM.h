@@ -18,13 +18,28 @@ class COM{
 
     void static OK();
 
-    void static ERR(char* code);
+    void static ERR(char*);
+
+    template <typename T>
+    void print(T s){
+      Serial.print(s);
+    }
+    
+
+    template <typename T>
+    void println(T s){
+      Serial.println(s);
+    }
 
   private:
 
     void protocol_init();
 
+    void protocol_update();
+
     void set_step();
+
+    void set_pid();
 
     void parsComand();
 

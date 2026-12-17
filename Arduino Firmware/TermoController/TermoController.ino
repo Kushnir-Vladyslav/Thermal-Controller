@@ -29,8 +29,11 @@ void loop() {
     protocol.compute(); //(ok): current_temperature, setpoint_temperature, curent_step, curent_step_time; (err): status;
     pid.compute();
     pwm.compute();
-    // телеметрія
-    // скидання статусу якщо закінчилось або помилка.
+    if(status == Status::Emergency  || status == Status::Finished){
+      telemetry.compute();
+      restart();
+    }
+    telemetry.compute();
   }
 
 }

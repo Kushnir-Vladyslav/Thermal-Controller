@@ -9,7 +9,7 @@ private:
   Step* steps = NULL;
   uint8_t num_steps = 0;
   bool is_zero_step_done = false;
-  uint8_t zero_step_time = 0;
+  uint32_t zero_step_time = 0;
 
   Step* prep_steps = NULL;
   uint8_t prep_steps_vait = 0;

@@ -81,28 +81,28 @@ bool Protocol::set_step(int step_num, Step step){
   this->prep_steps_done++;
 
   if(this->prep_steps_vait == this->prep_steps_done){
+    if(this->is_change_current){
+      if(curent_step_time > this->prep_steps[this->chage_step].time_ms){
+        reset_initiation();
+        return false;
+      }
+
+      this->prep_steps[this->chage_step - 1].time_ms = curent_step_time;
+      this->prep_steps[this->chage_step].time_ms -= curent_step_time;
+      this->prep_steps[this->chage_step - 1].target_temp = current_temperature;
+    }
+
     if(this->steps != NULL){
       delete[] this->steps;
     }
 
     this->steps = this->prep_steps;
-    this->prep_steps_vait = NULL;
+    this->prep_steps = NULL;
     this->num_steps = this->prep_steps_vait;
-
-    if(this->is_change_current){
-      if(curent_step_time / 1000 > this->steps[this->chage_step]){
-        reset_initiation();
-        return false;
-      }
-
-      this->steps[this->chage_step - 1].time_sec = curent_step_time / 1000;
-      this->steps[this->chage_step].time_sec -= curent_step_time / 1000;
-      this->steps[this->chage_step - 1].target_temp = current_temperature;
-    }
 
     reset_initiation();
     if(status == Status::Init) {
-      status == Status::Idle;
+      status = Status::Idle;
     }
   }
 
@@ -120,36 +120,43 @@ void Protocol::compute(){
     if(current_temperature >= this->steps[0].target_temp){
       this->is_zero_step_done = true;
       this->zero_step_time = protocol_time;
-    }
-    if(protocol_time >= this->steps[0].time_sec){
+    } else if(protocol_time >= this->steps[0].time_ms){
       status = Status::Emergency;
       last_error = "TIMEOUT";
+      return;
     }
   }
   if(this->is_zero_step_done){
     uint8_t step = 1;
-    uint32_t remaining_time = protocol_time - this->zero_step_time * 1000;
+    uint32_t remaining_time = protocol_time - this->zero_step_time;
 
-    while (this->num_steps > step && this->steps[step].time_sec <= remaining_time){
-      remaining_time - this->steps[step].time_sec * 1000;
+    while (this->num_steps > step && this->steps[step].time_ms <= remaining_time){
+      remaining_time -= this->steps[step].time_ms;
       step++;
     }
-    if(this->num_steps > step){
+    if(this->num_steps <= step){
       status = Status::Finished;
       setpoint_temperature = 0;
       return;
     }
 
-    unit32_t start_temper, end_temper, midle_temp;
+    int32_t start_temper, end_temper, midle_temp;
 
     start_temper = this->steps[step - 1].target_temp;
     end_temper = this->steps[step].target_temp;
 
-    double time_point = (double)protocol_time / (this->steps[step].time_sec * 1000);
+    double time_point = (double)remaining_time / (this->steps[step].time_ms);
 
-    setpoint_temperature = time_point(end_temper - start_temper) + start_temper;
+    setpoint_temperature = (uint16_t)lround(time_point * (end_temper - start_temper) + start_temper);
     curent_step = step;
-    curent_step_time = remaining_time / 1000;
+    curent_step_time = remaining_time;
+    curent_step_err = this->steps[step].err;
+
+    if(abs((int32_t)setpoint_temperature - (int32_t)current_temperature) > curent_step_err){
+      status = Status::Emergency;
+      last_error = "DEV";
+      return;
+    }
   }
 }
 
