@@ -26,6 +26,8 @@ void PID::compute(){
 
     double d = (prev_temper != 0) ? - this->kd * (current_temperature - prev_temper) / ((double)delta / 1000) : 0;
     prev_temper = current_temperature;
+
+    pwm = max(0, min(p + integer + d, PWM::WINDOW))
   }
 }
 
@@ -65,5 +67,11 @@ void PID::reset(){
   this->kp = 1;
   this->ki = 1;
   this->kd = 1;
+
+  this->time = 0;
+  this->last_time = 0;
+
+  this->integr = 0;
+  this->prev_temper = 0;
 }
 

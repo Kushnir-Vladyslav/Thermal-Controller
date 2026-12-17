@@ -90,11 +90,20 @@ bool Protocol::set_step(int step_num, Step step){
     this->num_steps = this->prep_steps_vait;
 
     if(this->is_change_current){
-      //потрібно закріпити поточний крок який повинен відповідати кроку chage_step і відняти від chage_step+1 час поточного.
-      //Для цього потрібно створити функцію оцінки поточного стану та очікуваного
+      if(curent_step_time / 1000 > this->steps[this->chage_step]){
+        reset_initiation();
+        return false;
+      }
+
+      this->steps[this->chage_step - 1].time_sec = curent_step_time / 1000;
+      this->steps[this->chage_step].time_sec -= curent_step_time / 1000;
+      this->steps[this->chage_step - 1].target_temp = current_temperature;
     }
 
     reset_initiation();
+    if(status == Status::Init) {
+      status == Status::Idle;
+    }
   }
 
   return true;
@@ -118,10 +127,30 @@ void Protocol::compute(){
     }
   }
   if(this->is_zero_step_done){
+    uint8_t step = 1;
+    uint32_t remaining_time = protocol_time - this->zero_step_time * 1000;
 
+    while (this->num_steps > step && this->steps[step].time_sec <= remaining_time){
+      remaining_time - this->steps[step].time_sec * 1000;
+      step++;
+    }
+    if(this->num_steps > step){
+      status = Status::Finished;
+      setpoint_temperature = 0;
+      return;
+    }
 
+    unit32_t start_temper, end_temper, midle_temp;
+
+    start_temper = this->steps[step - 1].target_temp;
+    end_temper = this->steps[step].target_temp;
+
+    double time_point = (double)protocol_time / (this->steps[step].time_sec * 1000);
+
+    setpoint_temperature = time_point(end_temper - start_temper) + start_temper;
+    curent_step = step;
+    curent_step_time = remaining_time / 1000;
   }
-
 }
 
 

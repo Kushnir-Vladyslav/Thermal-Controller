@@ -10,6 +10,8 @@ void COM::parsComand(){
   Serial.println(comBuff);
   char* command = strtok(comBuff, DELIM);
 
+  if(command == NULL) return;
+  
   if(strcmp(command, "PROTO") == 0){ //завантаження протоколу шапка
     protocol_init();
   } else if(strcmp(command, "UPDATE") == 0){ //оновлення протоколу
