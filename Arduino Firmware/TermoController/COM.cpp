@@ -161,9 +161,9 @@ void COM::set_step(){
   double temp, err;
 
   if(!parse_int16(strtok(NULL, DELIM), num_step) ||
-    !parse_uint32(strtok(NULL, DELIM), step_time) ||
     !parse_double(strtok(NULL, DELIM), temp) ||
-    !parse_double(strtok(NULL, DELIM), err)) {
+    !parse_uint32(strtok(NULL, DELIM), step_time) ||
+    (num_step == 0) ? false : !parse_double(strtok(NULL, DELIM), err)) {
       ERR("BAD_PARSE");
       return;
   }
@@ -172,8 +172,8 @@ void COM::set_step(){
   Step step;
 
   if(num_step < 0 || step_time == 0 || temp < 1 || (num_step != 0 && err < 10) ||
-      !Utile::cast_double_to_uint16_x10(temp, converted_temp) || !Utile::cast_double_to_uint16_x10(err, converted_err) ||
-      ((num_step != 0) ? !step.set(step_time, converted_temp, converted_err) : step.set_zero_step(step_time, converted_temp)) ||
+      !Utile::cast_double_to_uint16_x10(temp, converted_temp) || 
+      ((num_step != 0) ? !Utile::cast_double_to_uint16_x10(err, converted_err) || !step.set(step_time, converted_temp, converted_err) : !step.set_zero_step(step_time, converted_temp)) ||
       !protocol.set_step(num_step, step)){
     ERR("BAD_STEP");
     return;
