@@ -15,7 +15,7 @@ public:
 
   Thermocouple();
 
-  bool is_ready();
+  bool start();
 
   bool get_temperature(double&);
 

@@ -176,12 +176,8 @@ public class ControlTab extends Tab {
     }
 
     private void saveSteps() {
-        String error = run.applyStepEdit(stepsEditor.getSteps());
-        if (error != null) {
-            state.log.error(error);
-            return;
-        }
-        overlay.setVisible(false);
+        String error = run.applyStepEdit(stepsEditor.getSteps(), () -> overlay.setVisible(false));
+        if (error != null) state.log.error(error);
     }
 
     // =====================================================================

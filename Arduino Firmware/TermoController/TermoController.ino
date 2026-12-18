@@ -5,10 +5,10 @@
 void setup() {
   Serial.begin(115200);
 
-
   protocol.clear();
-  
   time_comp();
+
+  thermocouple.start();
 }
 
 void loop() {
@@ -16,16 +16,9 @@ void loop() {
   time_comp(); // (evere): loop_time; (Run & Pause): total_time; (Run): protocol_time;
   com.chekCOM();
   
-  double tempr = 0;
-
-    thermocouple.get_temperature(tempr);
-    Serial.println(tempr);
-
-  // if(thermocouple.get_temperature(tempr)) {
-  //   Serial.println(tempr);
-  // } else {
-  //   Serial.println(thermocouple.get_error());
-  // }
+  // double tempr = 0;
+  // thermocouple.get_temperature(tempr);
+  // Serial.println(tempr);
 
   if(status == Status::Run || status == Status::Pause){
     thermocouple.compute(); //(ok): current_temperature; (err): current_temperature = 0, err, status; (t<0): current_temperature = 0;

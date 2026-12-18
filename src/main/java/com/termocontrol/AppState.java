@@ -66,6 +66,7 @@ public class AppState {
         defaultPid.set(settings.defaultPid());
         protocols.setAll(unique(loadedProtocols));
         history.setAll(loadedHistory.stream().filter(Objects::nonNull).toList());
+        recoverInterrupted();
         log.info("Дані завантажено: протоколів — " + protocols.size() + ", записів в історії — " + history.size());
 
         theme.addListener((o, a, b) -> saveSettings());        // тема і стандартний PID зберігаються одразу
@@ -115,6 +116,24 @@ public class AppState {
         } catch (IOException e) {
             log.error("Не вдалося зберегти " + what + ": " + e.getMessage());
         }
+    }
+
+    /** Запуски, що лишились «Виконується» (програму закрили чи вона впала), позначаємо як перервані. */
+    private void recoverInterrupted() {
+        boolean changed = false;
+        for (int i = 0; i < history.size(); i++) {
+            HistoryEntry e = history.get(i);
+            if (!HistoryEntry.RUNNING.equals(e.status())) continue;
+            long seconds = 0;
+            try {   // тривалість беремо з останнього виміру, що встиг записатися
+                List<Device.Telemetry> samples = RunRecorder.readSamples(RunRecorder.dir(storage.dir(), e.batch()).resolve("samples.csv"));
+                if (!samples.isEmpty()) seconds = Math.round(samples.get(samples.size() - 1).t());
+            } catch (IOException ignored) { }
+            history.set(i, e.withResult(seconds, "Перервано"));
+            log.warn("Batch №" + e.batch() + " не завершено коректно: позначено як «Перервано»");
+            changed = true;
+        }
+        if (changed) saveHistory();
     }
 
     // =====================================================================

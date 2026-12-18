@@ -4,6 +4,8 @@ package com.termocontrol;
 public record HistoryEntry(int batch, int protocolNumber, String protocolName, String startedAt,
                            long durationSec, String status, String description) {
 
+    public static final String RUNNING = "Виконується";
+
     public HistoryEntry {
         protocolName = protocolName == null ? "" : protocolName;
         startedAt = startedAt == null ? "" : startedAt;

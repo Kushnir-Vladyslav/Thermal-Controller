@@ -130,6 +130,8 @@ public class Device {
     private boolean starting;                                    // «START» надіслано, відповіді ще немає
     private Telemetry lastTelemetry;
 
+    private boolean updatingSteps;
+
     public Device(AppLog log) {
         this.log = log;
         watchdog.setCycleCount(Animation.INDEFINITE);
@@ -247,6 +249,7 @@ public class Device {
         connected.set(false);
         current.set(null);
         loaded.set(null);                  // після відключення пристрій «забуває» протокол
+        updatingSteps = false;
     }
 
     // =====================================================================
@@ -370,12 +373,42 @@ public class Device {
      * Надсилає команду й запам'ятовує, що робити, коли контролер відповість. Стан (loaded, runState…) міняється
      * не тут, а в onOk: тільки після того, як контролер підтвердив.
      */
-    private void command(String what, List<String> lines, Runnable onOk, Runnable onErr) {
+    private void command(String what, String line, Runnable onOk, Runnable onErr) {
         SerialPort p = port;
         if (!connected.get() || p == null) { log.error("Пристрій не підключено"); onErr.run(); return; }
         if (waiting.isEmpty()) lastRx = System.nanoTime();         // «годинник мовчання» іде від моменту, коли почали чекати
         waiting.add(new Reply(what, onOk, onErr));
-        io.execute(() -> { for (String l : lines) write(p, l); });
+        io.execute(() ->  write(p, line));
+    }
+
+    /** Надсилає рядки по одному: наступний — лише після «OK» на попередній. При «ERR» решта не надсилається. */
+    private void sendSequence(String what, List<String> lines, int index, Runnable onDone, Runnable onFail) {
+        if (index >= lines.size()) { onDone.run(); return; }
+        String label = lines.size() > 1 ? what + " (" + (index + 1) + "/" + lines.size() + ")" : what;
+        command(label, lines.get(index),
+                () -> sendSequence(what, lines, index + 1, onDone, onFail),
+                onFail);
+    }
+
+    /**
+     * Повторює поділ, який зробив контролер. Беремо останній знімок, що прийшов ДО «OK»:
+     * контролер ділить крок раніше, ніж друкує наступний знімок, тож знімок ще «до поділу».
+     * Похибка — до секунди, і це лише запис у копії протоколу.
+     */
+    private List<Protocol.Step> mirror(List<Protocol.Step> steps, int currentStep) {
+        if (currentStep < 0) return steps;
+        Telemetry t = lastTelemetry;
+        if (t == null || t.step() != currentStep || Double.isNaN(t.stepT())) {
+            log.warn("Немає свіжого знімка для запису поділу кроку: час і температура виконаної частини в копії протоколу не уточнені");
+            return steps;   // нумерація кроків усе одно збігається з пристроєм
+        }
+        long done = Math.max(1, Math.round(t.stepT()));
+        List<Protocol.Step> out = new ArrayList<>(steps);
+        Protocol.Step head = out.get(currentStep), tail = out.get(currentStep + 1);
+        out.set(currentStep, new Protocol.Step(Math.round(t.setpoint() * 100) / 100.0, done, head.maxDeviation()));
+        out.set(currentStep + 1, tail.withTime(Math.max(1, tail.timeSec() - done)));
+        lastTelemetry = t.afterStepEdit(currentStep + 1, 0, tail.maxDeviation());   // щоб швидка повторна правка бачила вже новий крок
+        return out;
     }
 
     // =====================================================================
@@ -423,12 +456,17 @@ public class Device {
 
     private void onTelemetry(Telemetry t) {
         lastTelemetry = t;
-        if (t.phase() != Phase.RUNNING) {
+        boolean ended = t.phase() != Phase.RUNNING;
+        if (ended) {
             runState.set(RunState.IDLE);                           // DONE або ALARM: спершу стан, потім знімок
         } else if (runState.get() != RunState.IDLE) {
             runState.set(t.paused() ? RunState.PAUSED : RunState.RUNNING);   // контролер — джерело істини про паузу
         }
         emit(t);
+        if (ended) {
+            loaded.set(null);                                      // контролер після завершення очищає протокол
+            log.info("Контролер очистив протокол: для нового запуску завантажте його знову");
+        }
     }
 
     /** Текст аварії для людини. Контролер надсилає лише код; числа беремо з протоколу, який ми в нього завантажили. */
@@ -451,6 +489,11 @@ public class Device {
     private static String errorText(String code) {
         return switch (code) {
             case "BAD_STEP" -> "некоректний крок";
+            case "Not_INIT_PROT" -> "спроба завантажити протокол без ініціалізації";
+            case "LOST_STEP" -> "підчас завантаження протокол відбулась втрата кроку";
+            case "DOUBLE_INIT_STEP" -> "підчас завантаження протоколу надіслано один крок двічі";
+            case "STEP_CHANGED" -> "при оновлені протоколу змінений крок завершився";
+            case "BAD_CHANG_TIME" -> "новий час для поточного кроку менший за час який він вже виконується";
             case "BUSY" -> "контролер зайнятий (виконується протокол?)";
             case "NO_PROTO" -> "протокол не завантажено";
             case "BAD_STATE" -> "некоректна команда зміни статусу";
@@ -488,20 +531,30 @@ public class Device {
 
     /** Завантаження протоколу в пристрій. Відбувається асинхронно; результат — у журналі та в loaded(). */
     public void uploadProtocol(Protocol protocol) {
-        if (!connected.get()) { log.error("Пристрій не підключено"); return; }
-        if (runState.get() != RunState.IDLE) { log.warn("Під час виконання завантажити протокол не можна"); return; }
+        if (!connected.get()) {
+            log.error("Пристрій не підключено");
+            return;
+        }
+        if (runState.get() != RunState.IDLE) {
+            log.warn("Під час виконання завантажити протокол не можна");
+            return;
+        }
+        if (runState.get() != RunState.IDLE || starting) { log.warn("Під час виконання завантажити протокол не можна"); return; }
         if (uploading.get()) return;
+
         uploading.set(true);
+        loaded.set(null);
         log.info("Завантаження протоколу №" + protocol.number() + " у контролер…");
 
         List<String> lines = new ArrayList<>();
         lines.add("PROTO " + Ui.num(protocol.pidP()) + " " + Ui.num(protocol.pidI()) + " "
                 + Ui.num(protocol.pidD()) + " " + protocol.steps().size());
         lines.addAll(stepLines(protocol.steps()));
-        command("Завантаження протоколу", lines,
+
+        sendSequence("Завантаження протоколу", lines, 0,
                 () -> {
                     uploading.set(false);
-                    loaded.set(protocol);                          // тільки після «OK» — кнопка «Старт» стає активною лише тепер
+                    loaded.set(protocol);
                     log.success("Протокол №" + protocol.number() + " «" + protocol.name() + "» завантажено");
                 },
                 () -> uploading.set(false));
@@ -509,7 +562,7 @@ public class Device {
 
     public void updatePid(double p, double i, double d) {
         if (loaded.get() == null) { log.error("Спочатку завантажте протокол"); return; }
-        command("Зміна PID", List.of("PID " + Ui.num(p) + " " + Ui.num(i) + " " + Ui.num(d)),
+        command("Зміна PID", "PID " + Ui.num(p) + " " + Ui.num(i) + " " + Ui.num(d),
                 () -> {
                     loaded.set(loaded.get().withPid(p, i, d));
                     log.success("PID оновлено: P=" + Ui.num(p) + ", I=" + Ui.num(i) + ", D=" + Ui.num(d));
@@ -518,44 +571,61 @@ public class Device {
     }
 
     /**
-     * Замінює кроки в пристрої. currentStep і currentStepElapsedSec — звідки продовжувати
-     * (після поділу кроку це новий крок із нульовим часом).
+     * toSend — список для надсилання. Якщо splitStep ≥ 0: на місці splitStep стоїть поточний крок «як є»,
+     * на splitStep+1 — новий крок із ПОВНИМ часом. Поділ робить контролер, а ми повторюємо його в копії протоколу.
+     * Повертає false, якщо надсилання не почалось.
      */
-    public void updateSteps(List<Protocol.Step> steps, int currentStep, double currentStepElapsedSec) {
-        if (loaded.get() == null) { log.error("Спочатку завантажте протокол"); return; }
+    public boolean updateSteps(List<Protocol.Step> steps, int currentStep,
+                               Consumer<List<Protocol.Step>> onApplied, Runnable onFailed) {
+        if (loaded.get() == null) { log.error("Спочатку завантажте протокол"); return false; }
+        if (updatingSteps) { log.warn("Попередня зміна кроків ще надсилається"); return false; }
+        updatingSteps = true;
+
         List<String> lines = new ArrayList<>();
-        lines.add("UPDATE " + steps.size() + " " + currentStep + " " + Ui.num(currentStepElapsedSec));
+        lines.add("UPDATE " + steps.size() + " " + currentStep);
         lines.addAll(stepLines(steps));
-        command("Зміна кроків", lines,
-                () -> loaded.set(loaded.get().withSteps(steps)),   // пристрій сам відкине зміни виконаних кроків
-                () -> {});
+
+        sendSequence("Зміна кроків", lines, 0,
+                () -> {
+                    updatingSteps = false;
+                    List<Protocol.Step> applied = mirror(steps, currentStep);
+                    loaded.set(loaded.get().withSteps(applied));
+                    onApplied.accept(applied);
+                },
+                () -> { updatingSteps = false; onFailed.run(); });
+        return true;
     }
 
     // =====================================================================
     //  Керування виконанням
     // =====================================================================
 
-    public void start() {
+    public void start(Runnable onStarted, Runnable onFailed) {
         if (loaded.get() == null || runState.get() != RunState.IDLE || starting) return;
         starting = true;     // до відповіді runState ще IDLE — без прапорця швидкий другий клік надіслав би друге START
-        command("Старт", List.of("START"),
-                () -> { starting = false; runState.set(RunState.RUNNING); },
-                () -> starting = false);
+        command("Старт", "START",
+                () -> { starting = false; runState.set(RunState.RUNNING); onStarted.run(); },
+                () -> { starting = false; onFailed.run(); });
     }
 
     /** Пауза: заморожується лише хід протоколу. Вимірювання, регулятор і контроль допуску працюють далі. */
     public void pause() {
         if (runState.get() != RunState.RUNNING) return;
-        command("Пауза", List.of("PAUSE"), () -> { if (runState.get() == RunState.RUNNING) runState.set(RunState.PAUSED); }, () -> {});
+        command("Пауза", "PAUSE", () -> { if (runState.get() == RunState.RUNNING) runState.set(RunState.PAUSED); }, () -> {});
     }
 
     public void resume() {
         if (runState.get() != RunState.PAUSED) return;
-        command("Продовжити", List.of("RESUME"), () -> { if (runState.get() == RunState.PAUSED) runState.set(RunState.RUNNING); }, () -> {});
+        command("Продовжити", "RESUME", () -> { if (runState.get() == RunState.PAUSED) runState.set(RunState.RUNNING); }, () -> {});
     }
 
     public void stop() {
         if (runState.get() == RunState.IDLE) return;
-        command("Стоп", List.of("STOP"), () -> runState.set(RunState.IDLE), () -> {});
+        command("Стоп", "STOP",
+                () -> {
+                    runState.set(RunState.IDLE);
+                    loaded.set(null);
+                },
+                () -> {});
     }
 }

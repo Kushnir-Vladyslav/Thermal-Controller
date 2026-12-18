@@ -7,6 +7,7 @@
 const char* DELIM = " \r\n\0";
 
 void COM::parsComand(){
+  Serial.print("# ");
   Serial.println(comBuff);
   char* command = strtok(comBuff, DELIM);
 
@@ -15,7 +16,7 @@ void COM::parsComand(){
   if(strcmp(command, "PROTO") == 0){ //завантаження протоколу шапка
     protocol_init();
   } else if(strcmp(command, "UPDATE") == 0){ //оновлення протоколу
-    OK();
+    protocol_update();
   } else if(strcmp(command, "STEP") == 0){ //завантаження кроків
     set_step();
   } else if(strcmp(command, "PID") == 0){ //оновлення PID контролерру
@@ -129,27 +130,24 @@ void COM::protocol_update(){
     return;
   }
 
-  ERR("DotRealise");
+  int size, change;
 
-  double p, i, d;
-  int size;
+  if(!parse_int16(strtok(NULL, DELIM), size) ||
+      !parse_int16(strtok(NULL, DELIM), change)) {
+    ERR("BAD_PARSE");
+    return;
+  }
 
-  if(!parse_double(strtok(NULL, DELIM), p) ||
-    !parse_double(strtok(NULL, DELIM), i) ||
-    !parse_double(strtok(NULL, DELIM), d) ||
-    !parse_int16(strtok(NULL, DELIM), size)) {
-      ERR("BAD_PARSE");
+  if(change == -1){
+    if(!protocol.init_new_protocol(size)){
+      ERR("BAD_INIT");
       return;
-  }
-
-  if(!pid.set(p, i, d)){
-    ERR("BAD_PID");
-    return;
-  }
-
-  if(!protocol.init_new_protocol(size)){
-    ERR("BAD_INIT");
-    return;
+    }
+  } else {
+    if(!protocol.init_new_protocol(size, true, change)){
+      ERR("BAD_INIT");
+      return;
+    }
   }
 
   OK();
@@ -158,28 +156,46 @@ void COM::protocol_update(){
 void COM::set_step(){
   int num_step;
   uint32_t step_time;
-  double temp, err;
+  double temp, err = 0;
 
   if(!parse_int16(strtok(NULL, DELIM), num_step) ||
-    !parse_double(strtok(NULL, DELIM), temp) ||
-    !parse_uint32(strtok(NULL, DELIM), step_time) ||
-    (num_step == 0) ? false : !parse_double(strtok(NULL, DELIM), err)) {
-      ERR("BAD_PARSE");
-      return;
+      !parse_double(strtok(NULL, DELIM), temp) ||
+      !parse_uint32(strtok(NULL, DELIM), step_time) ||
+      (num_step != 0 && !parse_double(strtok(NULL, DELIM), err))){
+    ERR("BAD_PARSE");
+    return;
   }
 
-  uint16_t converted_temp, converted_err;
+  uint16_t converted_temp = 0, converted_err = 0;
   Step step;
 
-  if(num_step < 0 || step_time == 0 || temp < 1 || (num_step != 0 && err < 10) ||
-      !Utile::cast_double_to_uint16_x10(temp, converted_temp) || 
-      ((num_step != 0) ? !Utile::cast_double_to_uint16_x10(err, converted_err) || !step.set(step_time, converted_temp, converted_err) : !step.set_zero_step(step_time, converted_temp)) ||
-      !protocol.set_step(num_step, step)){
+  bool formal = num_step >= 0 && step_time != 0 && temp > 1 &&
+      Utile::cast_double_to_uint16_x10(temp, converted_temp);
+
+  bool ok;
+
+  if(formal && num_step == 0){
+    ok = step.set_zero_step(step_time, converted_temp);
+  } else if (formal){
+    ok = err > 1 &&
+        Utile::cast_double_to_uint16_x10(err, converted_err) &&
+        step.set(step_time, converted_temp, converted_err);
+  }
+
+  if(!ok){
     ERR("BAD_STEP");
     return;
   }
 
-  OK();
+  const char* e = protocol.set_step(num_step, step);
+
+  if(e == NULL) {
+    OK();
+    return;
+  } else {
+    ERR(e);
+    return;
+  }
 }
 
 void COM::set_pid(){

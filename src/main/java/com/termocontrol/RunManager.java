@@ -34,6 +34,13 @@ public class RunManager {
         device.connected().addListener((o, was, now) -> {
             if (!now && active()) finish("Зв'язок втрачено", "", AppLog.Level.ERROR);
         });
+
+        device.loaded().addListener((o, was, now) -> {
+            if (active() && now != null) {
+                runProtocol = now;
+                recorder.saveProtocol(now);
+            }
+        });
     }
 
     public boolean active() { return state.activeBatch.get() != 0; }
@@ -56,8 +63,13 @@ public class RunManager {
     public void start() {
         Protocol p = device.loaded().get();
         if (p == null || active()) return;
+        device.start(() -> beginRun(p), () -> { });   // текст помилки вже в журналі від Device
+    }
+
+    /** Викликається, коли контролер підтвердив START: лише тепер з'являється batch, запис в історії й файли. */
+    private void beginRun(Protocol p) {
         int batch = state.nextBatch();
-        state.history.add(new HistoryEntry(batch, p.number(), p.name(), LocalDateTime.now().format(DATE_TIME), 0, "Виконується", ""));
+        state.history.add(new HistoryEntry(batch, p.number(), p.name(), LocalDateTime.now().format(DATE_TIME), 0, HistoryEntry.RUNNING, ""));
         state.saveHistory();   // номер batch зберігаємо одразу, щоб він не повторився
         state.activeBatch.set(batch);
 
@@ -66,7 +78,6 @@ public class RunManager {
         recorder = new RunRecorder(state.storage, batch, p, state.log);
         recorder.event(0, "Старт", "Протокол №" + p.number() + " «" + p.name() + "»");
         startListeners.forEach(Runnable::run);
-        device.start();
         state.log.info("Batch №" + batch + ": запуск протоколу №" + p.number() + " «" + p.name() + "»");
     }
 
@@ -94,31 +105,25 @@ public class RunManager {
     public void changePid(Settings.Pid pid) {
         device.updatePid(pid.p(), pid.i(), pid.d());
         if (active()) {
-            runProtocol = device.loaded().get();
             recorder.event(lastT(), "Зміна PID", "P=" + Ui.num(pid.p()) + ", I=" + Ui.num(pid.i()) + ", D=" + Ui.num(pid.d()));
-            recorder.saveProtocol(runProtocol);
         }
     }
 
     /**
-     * Застосовує змінені кроки. Поточний крок при зміні ділиться на дві частини:
-     *  - виконана частина закінчується в момент збереження (її час і температура — те, що вже відбулося);
-     *  - новий крок починається з цього стану й іде до нових параметрів за час, що лишився
-     *    (повна тривалість кроку, задана в редакторі, мінус уже витрачений час).
-     * Повертає текст помилки або null.
+     * Застосовує змінені кроки. Якщо змінено поточний крок, надсилаємо його «як є», а за ним новий крок
+     * із повним часом; поділ робить контролер. Повертає текст помилки або null (надсилання почалось);
+     * onApplied викликається, коли контролер підтвердив зміну.
      */
-    public String applyStepEdit(List<Protocol.Step> edited) {
+    public String applyStepEdit(List<Protocol.Step> edited, Runnable onApplied) {
         Protocol loaded = device.loaded().get();
         if (loaded == null) return "Протокол не завантажено";
         String error = Protocol.checkSteps(edited);
         if (error != null) return error;
 
         List<Protocol.Step> original = loaded.steps();
-        List<Protocol.Step> result = edited;
+        List<Protocol.Step> toSend = edited;
         int current = currentStep();
-        int newCurrent = current;
-        double elapsed = last == null ? 0 : last.stepT();
-        String note = "Кроки змінено";
+        int split = -1;
 
         if (current >= 0) {
             if (edited.size() <= current || !edited.subList(0, current).equals(original.subList(0, current))) {
@@ -126,50 +131,67 @@ public class RunManager {
             }
             Protocol.Step before = original.get(current);
             Protocol.Step after = edited.get(current);
-            long done = Math.round(elapsed);
-            if (current >= 1 && !after.equals(before) && done > 0) {
+            if (current >= 1 && !after.equals(before)) {
+                long done = Math.round(last == null ? 0 : last.stepT());   // орієнтовно; остаточно перевіряє контролер
                 if (after.timeSec() <= done) {
                     return "Час поточного кроку (повна тривалість) має бути більшим за вже витрачений: " + Ui.duration(done);
                 }
-                Protocol.Step head = new Protocol.Step(Math.round(last.setpoint() * 100) / 100.0, done, before.maxDeviation());
-                Protocol.Step tail = new Protocol.Step(after.target(), after.timeSec() - done, after.maxDeviation());
-                result = new ArrayList<>(edited.subList(0, current));
-                result.add(head);
-                result.add(tail);
-                result.addAll(edited.subList(current + 1, edited.size()));
-                newCurrent = current + 1;
-                elapsed = 0;
-                note = "Крок " + current + " розділено: виконана частина (" + Ui.duration(head.timeSec()) + " до "
-                        + Ui.num(head.target()) + " °C) і новий крок " + newCurrent + " (" + Ui.duration(tail.timeSec())
-                        + " до " + Ui.num(tail.target()) + " °C)";
+                split = current;
+                toSend = new ArrayList<>(edited.subList(0, current));
+                toSend.add(before);   // поточний крок як є
+                toSend.add(after);    // новий: повний час, нові параметри
+                toSend.addAll(edited.subList(current + 1, edited.size()));
             }
         }
 
-        device.updateSteps(result, newCurrent, elapsed);
-        runProtocol = device.loaded().get();
-        if (active() && last != null && newCurrent >= 0 && newCurrent < result.size()) {
-            // не чекаємо наступного знімка: повторна правка одразу бачить уже новий поточний крок
-            last = last.afterStepEdit(newCurrent, elapsed, newCurrent >= 1 ? result.get(newCurrent).maxDeviation() : Double.NaN);
-        }
-        if (active()) {
-            recorder.event(lastT(), "Зміна кроків", note);
-            recorder.saveProtocol(runProtocol);
-        }
-        state.log.success(note);
-        return null;
+        final int splitStep = split;
+        boolean started = device.updateSteps(toSend, splitStep, applied -> {
+            String note = "Кроки змінено";
+            if (splitStep >= 0) {
+                Protocol.Step head = applied.get(splitStep), tail = applied.get(splitStep + 1);
+                note = "Крок " + splitStep + " розділено: виконана частина (" + Ui.duration(head.timeSec()) + " до "
+                        + Ui.num(head.target()) + " °C) і новий крок " + (splitStep + 1) + " (" + Ui.duration(tail.timeSec())
+                        + " до " + Ui.num(tail.target()) + " °C)";
+                // не чекаємо наступного знімка: повторна правка одразу бачить уже новий поточний крок
+                if (active() && last != null) last = last.afterStepEdit(splitStep + 1, 0, tail.maxDeviation());
+            }
+            if (active()) recorder.event(lastT(), "Зміна кроків", note);
+            state.log.success(note);
+            onApplied.run();
+        }, () -> { });   // текст помилки вже в журналі від Device
+        return started ? null : "Попередня зміна кроків ще надсилається";
     }
 
     // =====================================================================
     //  Дані від пристрою
     // =====================================================================
 
-    private void onTelemetry(Device.Telemetry t) {
+    private void onTelemetry(Device.Telemetry raw) {
         if (!active()) return;
-        last = t;
-        recorder.sample(t);
-        sampleListeners.forEach(l -> l.accept(t));
-        if (t.phase() == Device.Phase.FINISHED) finish("Завершено", "", AppLog.Level.SUCCESS);
-        else if (t.phase() == Device.Phase.ALARM) finish("Аварія", t.message(), AppLog.Level.ERROR);
+        Device.Telemetry t = raw.phase() == Device.Phase.RUNNING ? raw : repairFinalSample(raw);
+        if (t != null) {
+            last = t;
+            recorder.sample(t);
+            sampleListeners.forEach(l -> l.accept(t));
+        }
+        if (raw.phase() == Device.Phase.FINISHED) finish("Завершено", "", AppLog.Level.SUCCESS);
+        else if (raw.phase() == Device.Phase.ALARM) finish("Аварія", raw.message(), AppLog.Level.ERROR);
+    }
+
+    /**
+     * В останньому знімку контролер обнуляє «задану» (DONE) і, при несправності датчика, «виміряну» температуру.
+     * Це не виміри, тож підставляємо останні справжні значення. Повертає null, якщо підставити нема чого
+     * (аварія на першому ж знімку): такий знімок не пишемо, а причина лишається в подіях.
+     */
+    private Device.Telemetry repairFinalSample(Device.Telemetry t) {
+        boolean badSetpoint = t.phase() == Device.Phase.FINISHED && t.setpoint() == 0;
+        boolean badTemperature = t.temperature() == 0;
+        if (!badSetpoint && !badTemperature) return t;
+        if (last == null) return null;
+        return new Device.Telemetry(t.t(), t.protocolT(), t.stepT(), t.step(),
+                badSetpoint ? last.setpoint() : t.setpoint(),
+                badTemperature ? last.temperature() : t.temperature(),
+                t.allowedDeviation(), t.paused(), t.phase(), t.message());
     }
 
     /** Закриває запуск: дописує подію, зберігає кінцевий протокол, оновлює запис в історії. */

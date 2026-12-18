@@ -45,14 +45,17 @@ bool Protocol::init_new_protocol(int num_steps){
 }
 
 bool Protocol::init_new_protocol(int num_steps, bool is_cheng_current, int changr_step){
-  if(num_steps < 2){
+  this->reset_initiation();
+
+  if(num_steps < 1){
     return false;
   }
 
   this->prep_steps_vait = num_steps;
 
   if(is_cheng_current){
-    if(changr_step < 1){
+    if(changr_step < 1 && changr_step >= num_steps - 1){
+      this->reset_initiation();
       return false;
     }
 
@@ -60,53 +63,77 @@ bool Protocol::init_new_protocol(int num_steps, bool is_cheng_current, int chang
     this->chage_step = changr_step;
   }
 
-  if(this->prep_steps != NULL){
-    delete[] this->prep_steps;
-  }
   this->prep_steps = new Step[num_steps];
 
+  if(this->prep_steps == NULL){
+    this->reset_initiation();
+    return;
+  }
+  
   return true;
 }
 
-bool Protocol::set_step(int step_num, Step step){
+const char* Protocol::set_step(int step_num, Step step){
   if(this->prep_steps_vait == 0){
-    return false;
+    return "Not_INIT_PROT";
   }
   if(step_num < 0 || step_num >= this->prep_steps_vait){
     reset_initiation();
-    return false;
+    return "BAD_STEP";
+  }
+  if(step_num != prep_steps_done){
+    int done = prep_steps_done;
+    reset_initiation();
+    if(step_num < prep_steps_done) return "LOST_STEP";
+    else return "DOUBLE_INIT_STEP"; 
   }
   
   this->prep_steps[step_num] = step;
   this->prep_steps_done++;
 
-  if(this->prep_steps_vait == this->prep_steps_done){
-    if(this->is_change_current){
-      if(curent_step_time > this->prep_steps[this->chage_step].time_ms){
-        reset_initiation();
-        return false;
-      }
-
-      this->prep_steps[this->chage_step - 1].time_ms = curent_step_time;
-      this->prep_steps[this->chage_step].time_ms -= curent_step_time;
-      this->prep_steps[this->chage_step - 1].target_temp = current_temperature;
-    }
-
-    if(this->steps != NULL){
-      delete[] this->steps;
-    }
-
-    this->steps = this->prep_steps;
-    this->prep_steps = NULL;
-    this->num_steps = this->prep_steps_vait;
-
-    reset_initiation();
-    if(status == Status::Init) {
-      status = Status::Idle;
-    }
+  if(this->prep_steps_done < this->prep_steps_vait) {
+    this->reset_initiation();
+    return NULL;
   }
 
-  return true;
+
+  if(this->is_change_current && this->chage_step >= 1){
+    if(status != Status::Run && status != Status::Pause) {
+      this->reset_initiation();
+      return "BAD_STATE";
+    }
+    if(curent_step != this->chage_step){
+      this->reset_initiation();
+      return "STEP_CHANGED";
+    }
+
+    Step& chaned_step = this->prep_steps[this->chage_step];
+    Step& next_step = this->prep_steps[this->chage_step + 1];
+
+    if(curent_step_time > next_step.time_ms){
+      reset_initiation();
+      return "BAD_CHANG_TIME";
+    }
+
+    chaned_step.time_ms = curent_step_time;
+    next_step.time_ms -= curent_step_time;
+    chaned_step.target_temp = setpoint_temperature;
+  }
+
+  if(this->steps != NULL){
+    delete[] this->steps;
+  }
+
+  this->steps = this->prep_steps;
+  this->prep_steps = NULL;
+  this->num_steps = this->prep_steps_vait;
+
+  reset_initiation();
+  if(status == Status::Init) {
+    status = Status::Idle;
+  }
+
+  return NULL;
 }
 
 void Protocol::compute(){

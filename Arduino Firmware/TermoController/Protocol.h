@@ -27,7 +27,7 @@ public:
 
   bool init_new_protocol(int, bool, int);
 
-  bool set_step(int, Step);
+  const char* set_step(int, Step);
 
   void compute(); // реалізувати перерахунок кроку та очікуваної температури
 };

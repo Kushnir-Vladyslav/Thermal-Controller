@@ -9,7 +9,7 @@ Thermocouple::Thermocouple(int CS) : adapter(CS), err(""){
 Thermocouple::Thermocouple() : adapter(MAXCS), err(""){
 }
 
-bool Thermocouple::is_ready(){
+bool Thermocouple::start(){
   return adapter.begin();
 }
 
