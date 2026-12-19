@@ -7,6 +7,11 @@ import javafx.scene.chart.XYChart;
 import java.util.ArrayList;
 import java.util.List;
 
+import javafx.scene.Cursor;
+import javafx.scene.Node;
+import java.util.HashSet;
+import java.util.Set;
+
 /**
  * Графік запуску: виміряна й задана температура плюс «коридор» допуску.
  * Вісь часу — реальний час, тож пауза видна як горизонтальна «поличка» заданої температури.
@@ -22,6 +27,7 @@ public class RunChart extends LineChart<Number, Number> {
     private final XYChart.Series<Number, Number> lower = new XYChart.Series<>();
     private final NumberAxis yAxis;
     private int stride = 1;
+    private final Set<XYChart.Series<Number, Number>> hidden = new HashSet<>();
     private int counter = 0;
     private double minY = Double.POSITIVE_INFINITY;
     private double maxY = Double.NEGATIVE_INFINITY;
@@ -119,5 +125,51 @@ public class RunChart extends LineChart<Number, Number> {
 
     private List<XYChart.Series<Number, Number>> all() {
         return List.of(measured, setpoint, upper, lower);
+    }
+
+    // =====================================================================
+    //  Показ/приховування ліній кліком по легенді
+    // =====================================================================
+
+    @Override
+    protected void layoutChildren() {
+        super.layoutChildren();
+        hookLegend();
+    }
+
+    /** Елементи легенди йдуть у тому ж порядку, що й серії. Вішаємо обробник один раз на кожен елемент. */
+    private void hookLegend() {
+        List<XYChart.Series<Number, Number>> list = all();
+        int i = 0;
+        for (Node item : lookupAll(".chart-legend-item")) {
+            if (i >= list.size()) break;
+            XYChart.Series<Number, Number> s = list.get(i++);
+            if (item.getProperties().putIfAbsent("legend-hook", Boolean.TRUE) == null) {
+                item.setCursor(Cursor.HAND);
+                item.setOnMouseClicked(e -> toggle(s));
+            }
+        }
+        applyVisibility();
+    }
+
+    private void toggle(XYChart.Series<Number, Number> s) {
+        List<XYChart.Series<Number, Number>> group = (s == upper || s == lower) ? List.of(upper, lower) : List.of(s);
+        boolean show = hidden.contains(s);
+        for (XYChart.Series<Number, Number> g : group) {
+            if (show) hidden.remove(g); else hidden.add(g);
+        }
+        applyVisibility();
+    }
+
+    private void applyVisibility() {
+        List<XYChart.Series<Number, Number>> list = all();
+        for (XYChart.Series<Number, Number> s : list) {
+            if (s.getNode() != null) s.getNode().setVisible(!hidden.contains(s));
+        }
+        int i = 0;
+        for (Node item : lookupAll(".chart-legend-item")) {     // прихована лінія — «притьмарений» запис у легенді
+            if (i >= list.size()) break;
+            item.setOpacity(hidden.contains(list.get(i++)) ? 0.4 : 1.0);
+        }
     }
 }

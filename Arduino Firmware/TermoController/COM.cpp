@@ -172,7 +172,7 @@ void COM::set_step(){
   bool formal = num_step >= 0 && step_time != 0 && temp > 1 &&
       Utile::cast_double_to_uint16_x10(temp, converted_temp);
 
-  bool ok;
+  bool ok = false;
 
   if(formal && num_step == 0){
     ok = step.set_zero_step(step_time, converted_temp);

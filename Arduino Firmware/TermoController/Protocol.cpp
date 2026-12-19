@@ -54,7 +54,7 @@ bool Protocol::init_new_protocol(int num_steps, bool is_cheng_current, int chang
   this->prep_steps_vait = num_steps;
 
   if(is_cheng_current){
-    if(changr_step < 1 && changr_step >= num_steps - 1){
+    if(changr_step < 1 || changr_step >= num_steps - 1){
       this->reset_initiation();
       return false;
     }
@@ -67,7 +67,7 @@ bool Protocol::init_new_protocol(int num_steps, bool is_cheng_current, int chang
 
   if(this->prep_steps == NULL){
     this->reset_initiation();
-    return;
+    return false;
   }
   
   return true;
