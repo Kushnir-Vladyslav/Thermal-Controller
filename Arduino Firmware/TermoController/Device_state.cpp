@@ -32,6 +32,7 @@ void restart(){
   last_error = "";
   protocol.clear();
   pid.reset();
+  thermocouple.reset();
   pwm.stop();
   telemetry.restart();
   current_temperature = 0;

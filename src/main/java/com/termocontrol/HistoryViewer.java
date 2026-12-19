@@ -118,7 +118,11 @@ public class HistoryViewer {
         row = addRow(g, row, "PID (кінцевий)", p == null ? "—"
                 : "P=" + Ui.num(p.pidP()) + "  I=" + Ui.num(p.pidI()) + "  D=" + Ui.num(p.pidD()));
 
-        TextArea runNote = readOnlyArea(entry.description());
+        TextArea runNote = new TextArea(entry.description());   // опис запуску можна редагувати
+        runNote.setWrapText(true);
+        runNote.setPrefRowCount(3);
+        runNote.focusedProperty().addListener((o, was, now) -> { if (!now) saveRunNote(runNote.getText()); });
+        stage.setOnHiding(e -> saveRunNote(runNote.getText()));
         TextArea protoNote = readOnlyArea(p == null ? "" : p.description());
         Label l1 = new Label("Опис запуску");
         Label l2 = new Label("Опис протоколу");
@@ -137,6 +141,19 @@ public class HistoryViewer {
         g.add(new Label(label), 0, row);
         g.add(v, 1, row);
         return row + 1;
+    }
+
+    /** Запис в історії незмінний, тож шукаємо його за номером batch і замінюємо копією з новим описом. */
+    private void saveRunNote(String text) {
+        for (int i = 0; i < state.history.size(); i++) {
+            HistoryEntry e = state.history.get(i);
+            if (e.batch() != entry.batch()) continue;
+            if (!e.description().equals(text)) {
+                state.history.set(i, e.withDescription(text));
+                state.saveHistory();
+            }
+            return;
+        }
     }
 
     private TextArea readOnlyArea(String text) {

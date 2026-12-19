@@ -101,7 +101,9 @@ public class Device {
     private final ReadOnlyObjectWrapper<RunState> runState = new ReadOnlyObjectWrapper<>(RunState.IDLE);
 
     // ---------- пошук пристроїв ----------
-    private static final boolean AUTO_CONNECT_ON_START = true;   // при запуску підключитись до пристрою №0
+    private static final boolean AUTO_CONNECT_ON_START = true;   // при запуску шукати потрібний пристрій серед усіх портів
+    private static final int AUTO_ATTEMPTS = 2;                  // скільки разів пробуємо кожен порт під час автопошуку
+    private static final int AUTO_HELLO_TRIES = 4;               // HELLO за одну спробу: 4 × 500 мс = 2 с
     private static final long SCAN_PERIOD_MS = 2000;             // як часто питати систему про список портів
     private ScheduledExecutorService scanner;
     private boolean firstScan = true;
@@ -113,6 +115,8 @@ public class Device {
     private static final int HELLO_WAIT_MS = 500;                // й перші 1–2 с не відповідає: тому кілька спроб
     private static final long SILENCE_LIMIT_NANOS = 5_000_000_000L;   // скільки чекаємо відповіді, перш ніж вважати зв'язок втраченим
     private static final int MAX_LINE = 200;                     // захист від потоку сміття без кінця рядка
+
+
 
     /** Поточний порт. Пишеться з потоку JavaFX, читається з усіх — тому volatile. null = порту немає. */
     private volatile SerialPort port;
@@ -130,7 +134,11 @@ public class Device {
     private boolean starting;                                    // «START» надіслано, відповіді ще немає
     private Telemetry lastTelemetry;
 
-    private boolean updatingSteps;
+    private boolean updatingSteps;                               // триває процес завантаження протоколу
+    private boolean stateCommandPending;                         // «PAUSE»/«RESUME» надіслано, відповіді ще немає
+    private boolean stopping;                                    // «STOP» надіслано, відповіді ще немає
+    /** Автопошук скасовано (користувач сам вибрав порт) або він уже завершився. Читається з device-io. */
+    private volatile boolean autoCancelled;
 
     public Device(AppLog log) {
         this.log = log;
@@ -215,12 +223,8 @@ public class Device {
         if (firstScan) {
             firstScan = false;
             if (AUTO_CONNECT_ON_START) {
-                if (options.isEmpty()) {
-                    log.warn("Автопідключення: пристроїв не знайдено");
-                } else {
-                    log.info("Автопідключення до пристрою №0: " + options.get(0).title());
-                    connect(options.get(0));
-                }
+                if (options.isEmpty()) log.warn("Автопідключення: пристроїв не знайдено");
+                else autoConnect(List.copyOf(options));
             }
         }
     }
@@ -244,12 +248,14 @@ public class Device {
         if (p != null) io.execute(p::closePort);   // закриття може «спати» — не в потоці JavaFX
         waiting.clear();                   // відповіді, що вже не прийдуть
         starting = false;
+        updatingSteps = false;
+        stateCommandPending = false;
+        stopping = false;
         uploading.set(false);
         runState.set(RunState.IDLE);
         connected.set(false);
         current.set(null);
         loaded.set(null);                  // після відключення пристрій «забуває» протокол
-        updatingSteps = false;
     }
 
     // =====================================================================
@@ -262,51 +268,106 @@ public class Device {
             log.warn("Під час виконання змінювати підключення не можна");
             return;
         }
+        autoCancelled = true;                                     // ручний вибір важливіший за автопошук
         if (connected.get()) disconnect();
         connecting.set(true);
         log.info("Підключення до " + option.title() + "…");
 
         io.execute(() -> {                                        // фоновий потік: тут можна чекати
-            SerialPort p = null;
             try {
-                p = SerialPort.getCommPort(option.id());
-                p.setComPortParameters(BAUD, 8, SerialPort.ONE_STOP_BIT, SerialPort.NO_PARITY);
-                p.setComPortTimeouts(SerialPort.TIMEOUT_READ_SEMI_BLOCKING, 200, 0);
-                if (!p.openPort()) throw new IOException("порт не відкрився (зайнятий іншою програмою?)");
-
-                CompletableFuture<String> answer = new CompletableFuture<>();
-                hello = answer;
-                port = p;
-                startReader(p);
-                String firmware = null;
-                for (int i = 0; i < HELLO_TRIES && firmware == null; i++) {
-                    write(p, "HELLO");
-                    try { firmware = answer.get(HELLO_WAIT_MS, TimeUnit.MILLISECONDS); }
-                    catch (TimeoutException e) { /* ще раз */ }
-                }
-                if (firmware == null) throw new IOException("контролер не відповідає на контрольний запит");
-
-                String fw = firmware;
-                SerialPort opened = p;
-                Platform.runLater(() -> {                         // результат — в потік JavaFX
-                    connecting.set(false);
-                    if (port != opened) return;                   // за цей час щось змінилось (наприклад, порт зник)
-                    current.set(option);
-                    connected.set(true);
-                    lastRx = System.nanoTime();
-                    watchdog.play();
-                    log.success("Підключено: " + option.title() + " (" + fw.substring(5).trim() + ")");
-                    if (deadPort == opened) connectionLost();     // порт зник уже після рукостискання
-                });
+                Opened opened = openAndHandshake(option, HELLO_TRIES);
+                Platform.runLater(() -> finishConnect(option, opened, false));   // результат — в потік JavaFX
             } catch (Exception e) {
-                SerialPort failed = p;
-                if (failed != null) { port = null; failed.closePort(); }
                 String why = e.getMessage() == null ? e.toString() : e.getMessage();
                 Platform.runLater(() -> {
                     connecting.set(false);
                     log.error("Не вдалося підключитися до " + option.title() + ": " + why);
                 });
             }
+        });
+    }
+
+    /** Відкритий порт, що відповів на HELLO, і текст привітання прошивки. */
+    private record Opened(SerialPort port, String firmware) {}
+
+    /**
+     * Потік device-io. Відкриває порт і чекає на HELLO. Якщо не вийшло — порт закрито, кидає виняток.
+     * Спільна частина ручного підключення й автопошуку.
+     */
+    private Opened openAndHandshake(Option option, int helloTries) throws Exception {
+        SerialPort p = SerialPort.getCommPort(option.id());
+        try {
+            p.setComPortParameters(BAUD, 8, SerialPort.ONE_STOP_BIT, SerialPort.NO_PARITY);
+            p.setComPortTimeouts(SerialPort.TIMEOUT_READ_SEMI_BLOCKING, 200, 0);
+            if (!p.openPort()) throw new IOException("порт не відкрився (зайнятий іншою програмою?)");
+
+            CompletableFuture<String> answer = new CompletableFuture<>();
+            hello = answer;
+            port = p;
+            startReader(p);
+            String firmware = null;
+            for (int i = 0; i < helloTries && firmware == null; i++) {
+                write(p, "HELLO");
+                try { firmware = answer.get(HELLO_WAIT_MS, TimeUnit.MILLISECONDS); }
+                catch (TimeoutException e) { /* ще раз */ }
+            }
+            if (firmware == null) throw new IOException("контролер не відповідає на контрольний запит");
+            return new Opened(p, firmware);
+        } catch (Exception e) {
+            if (port == p) port = null;
+            p.closePort();
+            throw e;
+        }
+    }
+
+    /** Потік JavaFX: порт відповів — оголошуємо підключення. */
+    private void finishConnect(Option option, Opened opened, boolean auto) {
+        connecting.set(false);
+        if (port != opened.port()) return;                        // за цей час щось змінилось (наприклад, порт зник)
+        current.set(option);
+        connected.set(true);
+        lastRx = System.nanoTime();
+        watchdog.play();
+        String fw = opened.firmware().substring(5).trim();
+        log.success((auto ? "Автопідключення: знайдено пристрій " : "Підключено: ") + option.title() + " (" + fw + ")");
+        if (deadPort == opened.port()) connectionLost();          // порт зник уже після рукостискання
+    }
+
+    /** Закриває порт, який нікому не потрібен (автопошук знайшов пристрій, але користувач уже вибрав інший). */
+    private void discard(SerialPort p) {
+        if (port == p) port = null;
+        io.execute(p::closePort);
+    }
+
+    // ---------- автопошук: по AUTO_ATTEMPTS спроб на кожен порт, мовчки; підсумок — одним повідомленням ----------
+
+    private void autoConnect(List<Option> candidates) {
+        log.info("Автопідключення: пошук пристрою (портів: " + candidates.size() + ")…");
+        autoProbe(candidates, 0, 1);
+    }
+
+    private void autoProbe(List<Option> list, int index, int attempt) {
+        if (index >= list.size()) {
+            Platform.runLater(() -> { if (!autoCancelled) log.warn("Автопідключення: потрібний пристрій не знайдено"); });
+            return;
+        }
+        Option option = list.get(index);
+        io.execute(() -> {
+            if (autoCancelled) return;
+            Opened opened;
+            try {
+                opened = openAndHandshake(option, AUTO_HELLO_TRIES);
+            } catch (Exception e) {
+                if (attempt < AUTO_ATTEMPTS) autoProbe(list, index, attempt + 1);
+                else autoProbe(list, index + 1, 1);
+                return;
+            }
+            if (autoCancelled) { discard(opened.port()); return; }
+            Platform.runLater(() -> {
+                if (autoCancelled || connecting.get() || connected.get()) { discard(opened.port()); return; }
+                autoCancelled = true;                              // знайшли — автопошук завершено
+                finishConnect(option, opened, true);
+            });
         });
     }
 
@@ -360,7 +421,7 @@ public class Device {
             if (h != null) h.complete(line);
             return;
         }
-        Platform.runLater(() -> { if (p == port) handleLine(line); });   // порядок рядків зберігається: runLater — це черга
+        Platform.runLater(() -> { if (p == port && connected.get()) handleLine(line); });   // до «Підключено» чужий потік сміття ігноруємо
     }
 
     /** Запис у порт. Викликати лише з потоку device-io (це гарантує порядок рядків і не блокує JavaFX). */
@@ -481,6 +542,7 @@ public class Device {
             case "PRC" -> "Обрив: термопара не підключена";
             case "SCGRN" -> "Коротке замикання на GND термодатчика";
             case "SCVCC" -> "Коротке замикання на VCC термодатчика";
+            case "NEGT" -> "Негативна температура";
             case "SENSOR" -> "Несправність датчика температури";
             default -> "Аварія контролера" + (code.isEmpty() ? "" : " (" + code + ")");
         };
@@ -608,24 +670,44 @@ public class Device {
                 () -> { starting = false; onFailed.run(); });
     }
 
-    /** Пауза: заморожується лише хід протоколу. Вимірювання, регулятор і контроль допуску працюють далі. */
-    public void pause() {
-        if (runState.get() != RunState.RUNNING) return;
-        command("Пауза", "PAUSE", () -> { if (runState.get() == RunState.RUNNING) runState.set(RunState.PAUSED); }, () -> {});
+    /**
+     * Пауза: заморожується лише хід протоколу. Вимірювання, регулятор і контроль допуску працюють далі.
+     * onOk викликається тільки після «OK» від контролера.
+     */
+    public void pause(Runnable onOk) {
+        if (runState.get() != RunState.RUNNING || stateCommandPending) return;
+        stateCommandPending = true;
+        command("Пауза", "PAUSE",
+                () -> {
+                    stateCommandPending = false;
+                    if (runState.get() == RunState.RUNNING) runState.set(RunState.PAUSED);
+                    onOk.run();
+                },
+                () -> stateCommandPending = false);
     }
 
-    public void resume() {
-        if (runState.get() != RunState.PAUSED) return;
-        command("Продовжити", "RESUME", () -> { if (runState.get() == RunState.PAUSED) runState.set(RunState.RUNNING); }, () -> {});
+    public void resume(Runnable onOk) {
+        if (runState.get() != RunState.PAUSED || stateCommandPending) return;
+        stateCommandPending = true;
+        command("Продовжити", "RESUME",
+                () -> {
+                    stateCommandPending = false;
+                    if (runState.get() == RunState.PAUSED) runState.set(RunState.RUNNING);
+                    onOk.run();
+                },
+                () -> stateCommandPending = false);
     }
 
-    public void stop() {
-        if (runState.get() == RunState.IDLE) return;
+    public void stop(Runnable onOk) {
+        if (runState.get() == RunState.IDLE || stopping) return;
+        stopping = true;
         command("Стоп", "STOP",
                 () -> {
+                    stopping = false;
                     runState.set(RunState.IDLE);
                     loaded.set(null);
+                    onOk.run();
                 },
-                () -> {});
+                () -> stopping = false);
     }
 }

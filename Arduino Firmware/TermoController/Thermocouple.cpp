@@ -3,10 +3,10 @@
 #include "Thermocouple.h"
 #include "Device_state.h"
 
-Thermocouple::Thermocouple(int CS) : adapter(CS), err(""){
+Thermocouple::Thermocouple(int CS) : adapter(CS), err(""), bad_time(0){
 }
 
-Thermocouple::Thermocouple() : adapter(MAXCS), err(""){
+Thermocouple::Thermocouple() : adapter(MAXCS), err(""), bad_time(0){
 }
 
 bool Thermocouple::start(){
@@ -17,7 +17,6 @@ bool Thermocouple::get_temperature(double& tepmr){
   double t = adapter.readCelsius();
 
   if(isnan(t)){
-
     uint8_t e = adapter.readError();
     if (e & MAX31855_FAULT_OPEN) {
       err = "PRC";
@@ -34,7 +33,6 @@ bool Thermocouple::get_temperature(double& tepmr){
       err = "SENSOR";
       return false;
     }
-    status = Status::Emergency;
   } else {
     tepmr = t;
     return true;
@@ -48,15 +46,26 @@ char* Thermocouple::get_error(){
 void Thermocouple::compute(){
 
   double tempr = 0;
+  uint16_t cast_tempr = 0;
 
-  if(get_temperature(tempr)){
-    uint16_t cast_tempr;
-    if(Utile::cast_double_to_uint16_x10(tempr, cast_tempr)) current_temperature = cast_tempr;
-    else current_temperature = 0;
-  } else {
-    current_temperature = 0;
+  if(get_temperature(tempr) && Utile::cast_double_to_uint16_x10(tempr, cast_tempr)){
+    if(cast_tempr > 0){
+      current_temperature = cast_tempr;
+      bad_time = 0;
+      return;
+    } 
+    err = "NEGT";
+  }
+
+  bad_time += loop_time;
+  
+  if(bad_time >= FAULT_TOLERANCE_MS){
     status = Status::Emergency;
     last_error = err;
   }
+}
+
+void Thermocouple::reset(){
+  bad_time = 0;
 }
 

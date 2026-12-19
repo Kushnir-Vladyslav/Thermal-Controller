@@ -92,7 +92,6 @@ const char* Protocol::set_step(int step_num, Step step){
   this->prep_steps_done++;
 
   if(this->prep_steps_done < this->prep_steps_vait) {
-    this->reset_initiation();
     return NULL;
   }
 

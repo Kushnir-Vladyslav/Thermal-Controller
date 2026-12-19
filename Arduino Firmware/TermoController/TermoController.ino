@@ -21,7 +21,7 @@ void loop() {
   // Serial.println(tempr);
 
   if(status == Status::Run || status == Status::Pause){
-    thermocouple.compute(); //(ok): current_temperature; (err): current_temperature = 0, err, status; (t<0): current_temperature = 0;
+    thermocouple.compute(); //(ok): current_temperature; (err): current_temperature = 0, err, status;
     protocol.compute(); //(ok): current_temperature, setpoint_temperature, curent_step, curent_step_time; (err): status;
     pid.compute();
     pwm.compute();

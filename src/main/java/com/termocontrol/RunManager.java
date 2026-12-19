@@ -81,25 +81,30 @@ public class RunManager {
         state.log.info("Batch №" + batch + ": запуск протоколу №" + p.number() + " «" + p.name() + "»");
     }
 
+    // Усе, що фіксується в історії й журналі, робимо лише після «OK» від контролера.
+
     public void pause() {
         if (!active()) return;
-        device.pause();
-        pauseStartedAt = lastT();
-        recorder.event(lastT(), "Пауза", "");
-        state.log.info("Batch №" + state.activeBatch.get() + ": пауза");
+        device.pause(() -> {
+            if (!active()) return;
+            pauseStartedAt = lastT();
+            recorder.event(lastT(), "Пауза", "");
+            state.log.info("Batch №" + state.activeBatch.get() + ": пауза");
+        });
     }
 
     public void resume() {
         if (!active()) return;
-        device.resume();
-        recorder.event(lastT(), "Продовження", "Пауза тривала " + Ui.duration(Math.round(lastT() - pauseStartedAt)));
-        state.log.info("Batch №" + state.activeBatch.get() + ": виконання продовжено");
+        device.resume(() -> {
+            if (!active()) return;
+            recorder.event(lastT(), "Продовження", "Пауза тривала " + Ui.duration(Math.round(lastT() - pauseStartedAt)));
+            state.log.info("Batch №" + state.activeBatch.get() + ": виконання продовжено");
+        });
     }
 
     public void stop() {
         if (!active()) return;
-        device.stop();
-        finish("Зупинено вручну", "", AppLog.Level.WARN);
+        device.stop(() -> finish("Зупинено вручну", "", AppLog.Level.WARN));   // finish сам перевіряє, чи запуск ще йде
     }
 
     public void changePid(Settings.Pid pid) {
