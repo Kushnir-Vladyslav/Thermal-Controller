@@ -82,13 +82,19 @@ public class Device {
         }
     }
 
-
+    /**
+     * Стан пристрою поза запуском (рядок «S»). state — «INIT» (протоколу немає) або «IDLE» (протокол завантажено);
+     * temperature — NaN, якщо датчик не дає відліку; error — код помилки датчика або порожньо.
+     */
+    public record IdleStatus(String state, double temperature, String error) {}
 
     /** Команда, що чекає відповіді «OK» / «ERR». Відповіді приходять у тому ж порядку, в якому надсилались команди. */
     private record Reply(String what, Runnable onOk, Runnable onErr) {}
 
     private final AppLog log;
     private final List<Consumer<Telemetry>> telemetryListeners = new ArrayList<>();
+
+    private final ReadOnlyObjectWrapper<IdleStatus> idleStatus = new ReadOnlyObjectWrapper<>();   // null — даних немає
 
     // ---------- підключення ----------
     /** Знайдені пристрої. Список наповнює і оновлює сканер (startScanning), а меню на нього «підписане». */
@@ -118,6 +124,8 @@ public class Device {
     private static final long SILENCE_LIMIT_NANOS = 5_000_000_000L;   // скільки чекаємо відповіді, перш ніж вважати зв'язок втраченим
     private static final int MAX_LINE = 200;                     // захист від потоку сміття без кінця рядка
 
+    private static final int IDLE_BAD_LIMIT = 3;                 // скільки поспіль поганих відліків датчика показуємо як помилку
+    private static final long IDLE_STALE_NANOS = 4_000_000_000L;  // стільки без рядка «S» — і показ гасне
 
 
     /** Поточний порт. Пишеться з потоку JavaFX, читається з усіх — тому volatile. null = порту немає. */
@@ -136,6 +144,9 @@ public class Device {
     private boolean starting;                                    // «START» надіслано, відповіді ще немає
     private Telemetry lastTelemetry;
 
+    private long idleRx;                                         // коли востаннє приходив рядок «S»
+    private int idleBadStreak;                                   // скільки поганих відліків датчика підряд
+
     private boolean updatingSteps;                               // триває процес завантаження протоколу
     private boolean stateCommandPending;                         // «PAUSE»/«RESUME» надіслано, відповіді ще немає
     private boolean stopping;                                    // «STOP» надіслано, відповіді ще немає
@@ -145,6 +156,7 @@ public class Device {
     public Device(AppLog log) {
         this.log = log;
         watchdog.setCycleCount(Animation.INDEFINITE);
+        runState.addListener((o, a, b) -> { if (b != RunState.IDLE) idleStatus.set(null); });
     }
 
     public ObservableList<Option> options()                 { return options; }
@@ -154,6 +166,7 @@ public class Device {
     public ReadOnlyObjectProperty<Protocol> loaded()        { return loaded.getReadOnlyProperty(); }
     public ReadOnlyBooleanProperty uploading()              { return uploading.getReadOnlyProperty(); }
     public ReadOnlyObjectProperty<RunState> runState()      { return runState.getReadOnlyProperty(); }
+    public ReadOnlyObjectProperty<IdleStatus> idleStatus()  { return idleStatus.getReadOnlyProperty(); }
 
     /** Підписка на знімки стану. Слухачі викликаються в потоці JavaFX (з потоку порту — через Platform.runLater). */
     public void addTelemetryListener(Consumer<Telemetry> listener) { telemetryListeners.add(listener); }
@@ -258,6 +271,8 @@ public class Device {
         connected.set(false);
         current.set(null);
         loaded.set(null);                  // після відключення пристрій «забуває» протокол
+        idleStatus.set(null);
+        idleBadStreak = 0;
     }
 
     // =====================================================================
@@ -491,6 +506,8 @@ public class Device {
                 if (r != null) r.onErr().run();
             } else if (line.startsWith("T ")) {
                 onTelemetry(parseTelemetry(line));
+            } else if (line.startsWith("S ")) {
+                onIdleStatus(line);
             } else {
                 log.warn("Контролер: " + line);                    // наприклад, привітання завантажувача
             }
@@ -532,6 +549,28 @@ public class Device {
         }
     }
 
+    /**
+     * S INIT|IDLE температура|- код|-   Лише для показу, ніде не зберігається й ні на що не впливає.
+     * Поодинокі погані відліки датчика (він іноді «блимає») не показуємо: помилка з'являється,
+     * коли вона тримається IDLE_BAD_LIMIT рядків (≈ стільки ж секунд) поспіль.
+     */
+    private void onIdleStatus(String line) {
+        if (runState.get() != RunState.IDLE) return;               // запізнілий рядок із часів до старту
+        String[] f = line.trim().split("\\s+");
+        if (f.length < 4) throw new IllegalArgumentException("очікувалось 4 поля, є " + f.length);
+        double temp = f[2].equals("-") ? Double.NaN : Double.parseDouble(f[2]);
+        String error = f[3].equals("-") ? "" : f[3];
+        idleRx = System.nanoTime();
+        if (error.isEmpty()) {
+            idleBadStreak = 0;
+        } else if (++idleBadStreak < IDLE_BAD_LIMIT) {
+            IdleStatus prev = idleStatus.get();                    // «блимання»: тримаємо попередню температуру
+            error = "";
+            temp = prev == null ? Double.NaN : prev.temperature();
+        }
+        idleStatus.set(new IdleStatus(f[1], temp, error));
+    }
+
     /** Текст аварії для людини. Контролер надсилає лише код; числа беремо з протоколу, який ми в нього завантажили. */
     private String alarmText(String code, int step) {
         Protocol p = loaded.get();
@@ -547,6 +586,7 @@ public class Device {
             case "NEGT" -> "Негативна температура";
             case "SENSOR" -> "Несправність датчика температури";
             case "UNTOUCH" -> "Нагрів не фіксується: термопара не виставлена або несправність реле";
+            case "NOCHIP" -> "Немає зв'язку з модулем MAX31855 (перевірте SPI, живлення, CS)";
             default -> "Аварія контролера" + (code.isEmpty() ? "" : " (" + code + ")");
         };
     }
@@ -568,12 +608,24 @@ public class Device {
             case "UNKNOWN" -> "невідома команда";
             case "BUF_OVERFLOW" -> "команда довша ніж може вмістити буфер";
             case "EMPTY_COM" -> "команда не містить жодного символу";
+            case "NO_SENSOR" -> "датчик температури не дає коректних показів — запуск не розпочато";
             default -> code.isEmpty() ? "відмова" : code;
+        };
+    }
+
+    public static String sensorText(String code) {
+        return switch (code) {
+            case "PRC" -> "Обрив: термопара не підключена";
+            case "SCGRN" -> "Коротке замикання на GND термодатчика";
+            case "SCVCC" -> "Коротке замикання на VCC термодатчика";
+            case "NOCHIP" -> "Немає зв'язку з модулем MAX31855 (перевірте SPI, живлення, CS)";
+            default -> "Несправність датчика температури";
         };
     }
 
     /** Раз на секунду: чекаємо відповідь або знімки стану, а контролер мовчить довше за ліміт — зв'язок втрачено. */
     private void checkSilence() {
+        if (idleStatus.get() != null && System.nanoTime() - idleRx > IDLE_STALE_NANOS) idleStatus.set(null);
         boolean expectingSomething = !waiting.isEmpty() || runState.get() != RunState.IDLE;   // на паузі знімки теж ідуть
         if (expectingSomething && System.nanoTime() - lastRx > SILENCE_LIMIT_NANOS) {
             log.error("Контролер не відповідає понад " + SILENCE_LIMIT_NANOS / 1_000_000_000L + " с");

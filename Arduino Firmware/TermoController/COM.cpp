@@ -23,8 +23,13 @@ void COM::parsComand(){
     set_pid();
   } else if(strcmp(command, "START") == 0){ //Почати
     if (status == Status::Idle){
-      status = Status::Run;
-      OK();
+      double t = 0;
+      if (!thermocouple.get_temperature(t)){ //свіжий відлік: з несправним датчиком запуск не починаємо
+        ERR("NO_SENSOR");
+      } else {
+        status = Status::Run;
+        OK();
+      }
     } else if (status == Status::Init){
       ERR("NO_PROTO");
     } else {

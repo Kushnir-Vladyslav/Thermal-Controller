@@ -69,8 +69,9 @@ public class ControlTab extends Tab {
         // Кнопки активні лише коли в пристрій успішно завантажено протокол
         startBtn.disableProperty().bind(Bindings.createBooleanBinding(
                 () -> device.loaded().get() == null || !device.connected().get()
-                        || device.runState().get() != Device.RunState.IDLE,
-                device.loaded(), device.connected(), device.runState()));
+                        || device.runState().get() != Device.RunState.IDLE
+                        || sensorFault(),
+                device.loaded(), device.connected(), device.runState(), device.idleStatus()));
         pauseBtn.disableProperty().bind(Bindings.createBooleanBinding(
                 () -> device.runState().get() != Device.RunState.RUNNING, device.runState()));
         resumeBtn.disableProperty().bind(Bindings.createBooleanBinding(
@@ -91,6 +92,7 @@ public class ControlTab extends Tab {
         device.loaded().addListener((o, a, b) -> updateProtocolLabel());
         state.activeBatch.addListener((o, a, b) -> updateBatchLabel());
         device.runState().addListener((o, a, b) -> updateStateLabel());
+        device.idleStatus().addListener((o, a, b) -> { updateStateLabel(); updateIdleReadout(); });
         resetReadout();
         updateProtocolLabel();
         updateBatchLabel();
@@ -212,10 +214,40 @@ public class ControlTab extends Tab {
     }
 
     private void updateStateLabel() {
-        stateLabel.setText("Стан: " + switch (device.runState().get()) {
+        String text = switch (device.runState().get()) {
             case IDLE -> "зупинено";
             case RUNNING -> "працює";
             case PAUSED -> "пауза";
-        });
+        };
+        Device.IdleStatus idle = device.runState().get() == Device.RunState.IDLE ? device.idleStatus().get() : null;
+        if (idle != null) {                                        // стан прошивки поза запуском (якщо вона його надсилає)
+            text += switch (idle.state()) {
+                case "IDLE" -> " — протокол завантажено, готовий до старту";
+                case "INIT" -> " — протокол не завантажено";
+                default -> "";
+            };
+        }
+        stateLabel.setText("Стан: " + text);
+    }
+
+    /** Датчик температури не дає відліку (за рядками «S» поза запуском). Без таких рядків вважаємо, що все гаразд. */
+    private boolean sensorFault() {
+        Device.IdleStatus s = device.idleStatus().get();
+        return s != null && !s.error().isEmpty();
+    }
+
+    /** Температура й стан датчика, поки запуску немає. Без даних (старий firmware) лишається «T: —». */
+    private void updateIdleReadout() {
+        if (device.runState().get() != Device.RunState.IDLE) return;
+        Device.IdleStatus idle = device.idleStatus().get();
+        if (idle == null) {
+            tempLabel.setText("T: —");
+        } else if (!idle.error().isEmpty()) {
+            tempLabel.setText("T: — (" + Device.sensorText(idle.error()) + ")");
+        } else if (Double.isNaN(idle.temperature())) {
+            tempLabel.setText("T: —");
+        } else {
+            tempLabel.setText("T: " + String.format("%.1f", idle.temperature()) + " °C");
+        }
     }
 }

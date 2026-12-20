@@ -15,6 +15,12 @@ bool Thermocouple::start(){
 
 bool Thermocouple::get_temperature(double& tepmr){
   double t = adapter.readCelsius();
+  
+  // І гаряча, і холодна точка рівно 0.0: модуль MAX31855 не відповідає (MISO «в повітрі», немає живлення чи CS).
+  if(t == 0.0 && adapter.readInternal() == 0.0){
+    err = "NOCHIP";
+    return false;
+  }
 
   if(isnan(t)){
     uint8_t e = adapter.readError();
