@@ -82,6 +82,8 @@ public class Device {
         }
     }
 
+
+
     /** Команда, що чекає відповіді «OK» / «ERR». Відповіді приходять у тому ж порядку, в якому надсилались команди. */
     private record Reply(String what, Runnable onOk, Runnable onErr) {}
 
@@ -544,6 +546,7 @@ public class Device {
             case "SCVCC" -> "Коротке замикання на VCC термодатчика";
             case "NEGT" -> "Негативна температура";
             case "SENSOR" -> "Несправність датчика температури";
+            case "UNTOUCH" -> "Нагрів не фіксується: термопара не виставлена або несправність реле";
             default -> "Аварія контролера" + (code.isEmpty() ? "" : " (" + code + ")");
         };
     }

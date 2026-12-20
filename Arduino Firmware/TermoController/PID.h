@@ -4,6 +4,7 @@
 class PID{
 public:
   static const uint8_t STEP = 250;
+  static const uint8_t ZERO_STEP_POWER = 250;  
 private:
   double kp, ki, kd;
   uint32_t time, last_time;

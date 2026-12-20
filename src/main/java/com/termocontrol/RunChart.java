@@ -11,6 +11,7 @@ import javafx.scene.Cursor;
 import javafx.scene.Node;
 import java.util.HashSet;
 import java.util.Set;
+import javafx.util.StringConverter;
 
 /**
  * Графік запуску: виміряна й задана температура плюс «коридор» допуску.
@@ -20,6 +21,13 @@ import java.util.Set;
 public class RunChart extends LineChart<Number, Number> {
 
     private static final int MAX_POINTS = 3000;
+
+    private static final double MIN_SPAN = 60;                    // мінімальний діапазон осі часу, с
+    private static final double[] TIME_UNITS =                    // «круглі» кроки поділок, с
+            {5, 10, 15, 30, 60, 120, 300, 600, 900, 1800, 3600, 7200, 14400, 28800, 43200, 86400};
+
+    private final NumberAxis xAxis;
+    private double maxX = 0;
 
     private final XYChart.Series<Number, Number> measured = new XYChart.Series<>();
     private final XYChart.Series<Number, Number> setpoint = new XYChart.Series<>();
@@ -34,7 +42,17 @@ public class RunChart extends LineChart<Number, Number> {
 
     public RunChart() {
         super(new NumberAxis(), new NumberAxis());
-        ((NumberAxis) getXAxis()).setLabel("Час, хв");
+        xAxis = (NumberAxis) getXAxis();
+        xAxis.setLabel("Час");
+        xAxis.setAutoRanging(false);                // вісь рахуємо самі: «круглі» поділки й мінімальний діапазон
+        xAxis.setLowerBound(0);
+        xAxis.setUpperBound(MIN_SPAN);
+        xAxis.setTickUnit(10);
+        xAxis.setMinorTickVisible(false);
+        xAxis.setTickLabelFormatter(new StringConverter<>() {
+            @Override public String toString(Number n) { return formatTime(n.doubleValue()); }
+            @Override public Number fromString(String s) { return 0; }
+        });
         yAxis = (NumberAxis) getYAxis();
         yAxis.setLabel("Температура, °C");
         yAxis.setAutoRanging(false);   // вісь рахуємо самі: коридор допуску не повинен розтягувати масштаб
@@ -57,6 +75,7 @@ public class RunChart extends LineChart<Number, Number> {
         for (XYChart.Series<Number, Number> s : all()) s.getData().clear();
         stride = 1;
         counter = 0;
+        maxX = 0;
         minY = Double.POSITIVE_INFINITY;
         maxY = Double.NEGATIVE_INFINITY;
         updateRange();
@@ -81,7 +100,8 @@ public class RunChart extends LineChart<Number, Number> {
     }
 
     private void addPoint(Device.Telemetry t) {
-        double x = t.t() / 60.0;
+        double x = t.t();                                          // секунди; підписи осі форматує formatTime
+        maxX = Math.max(maxX, x);
         double allowed = Double.isNaN(t.allowedDeviation()) ? 0 : t.allowedDeviation();   // на кроці 0 допуску немає
         minY = Math.min(minY, Math.min(t.temperature(), t.setpoint()));
         maxY = Math.max(maxY, Math.max(t.temperature(), t.setpoint()));
@@ -111,6 +131,17 @@ public class RunChart extends LineChart<Number, Number> {
         if (yAxis.getLowerBound() != lower) yAxis.setLowerBound(lower);
         if (yAxis.getUpperBound() != upper) yAxis.setUpperBound(upper);
         if (yAxis.getTickUnit() != unit) yAxis.setTickUnit(unit);
+
+        // Вісь часу: від 0 до «круглого» значення, не менше MIN_SPAN, не більше ~8 поділок
+        double span = Math.max(MIN_SPAN, maxX);
+        double xUnit = TIME_UNITS[TIME_UNITS.length - 1];
+        for (double u : TIME_UNITS) {
+            xUnit = u;
+            if (span / u <= 8) break;
+        }
+        double xMax = Math.ceil(span / xUnit) * xUnit;
+        if (xAxis.getUpperBound() != xMax) xAxis.setUpperBound(xMax);
+        if (xAxis.getTickUnit() != xUnit) xAxis.setTickUnit(xUnit);
     }
 
     /** Вдвічі проріджує всі лінії й подвоює крок — графік ніколи не стає надто важким. */
@@ -125,6 +156,13 @@ public class RunChart extends LineChart<Number, Number> {
 
     private List<XYChart.Series<Number, Number>> all() {
         return List.of(measured, setpoint, upper, lower);
+    }
+
+    /** 55 → «0:55», 400 → «6:40», 5400 → «1:30:00». */
+    private static String formatTime(double seconds) {
+        long s = Math.round(seconds);
+        if (s >= 3600) return String.format("%d:%02d:%02d", s / 3600, (s % 3600) / 60, s % 60);
+        return String.format("%d:%02d", s / 60, s % 60);
     }
 
     // =====================================================================

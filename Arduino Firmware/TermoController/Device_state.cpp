@@ -15,6 +15,7 @@ Thermocouple thermocouple;
 PWM pwm;
 
 Telemetry telemetry;
+StateTelemetry state_telemetry;
 
 uint16_t current_temperature = 0;
 uint16_t setpoint_temperature = 0;
@@ -35,6 +36,7 @@ void restart(){
   thermocouple.reset();
   pwm.stop();
   telemetry.restart();
+  state_telemetry.restart();
   current_temperature = 0;
   setpoint_temperature = 0;
   curent_step = 0;

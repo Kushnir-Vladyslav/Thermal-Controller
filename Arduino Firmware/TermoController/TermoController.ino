@@ -16,9 +16,7 @@ void loop() {
   time_comp(); // (evere): loop_time; (Run & Pause): total_time; (Run): protocol_time;
   com.chekCOM();
   
-  // double tempr = 0;
-  // thermocouple.get_temperature(tempr);
-  // Serial.println(tempr);
+  state_telemetry.compute(); //(evere): no status
 
   if(status == Status::Run || status == Status::Pause){
     thermocouple.compute(); //(ok): current_temperature; (err): current_temperature = 0, err, status;

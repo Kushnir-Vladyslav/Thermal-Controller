@@ -4,9 +4,10 @@
 #include "PWM.h"
 #include "PID.h"
 #include "Status.h"
-#include "Telemetry.h"
 #include "Protocol.h"
+#include "Telemetry.h"
 #include "Thermocouple.h"
+#include "StateTelemetry.h";
 
 
 
@@ -28,6 +29,8 @@ extern Thermocouple thermocouple;
 extern PWM pwm;
 
 extern Telemetry telemetry;
+
+extern StateTelemetry state_telemetry;
 
 extern uint16_t current_temperature;
 extern uint16_t setpoint_temperature;

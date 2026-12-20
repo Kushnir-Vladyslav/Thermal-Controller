@@ -14,6 +14,10 @@ bool Protocol::clear(){
     this->is_zero_step_done = false;
     this->zero_step_time = 0;
 
+    heat_ref_time = 0;
+    heat_ref_temp = 0;
+    heat_ref_set = false;
+
     if (this->prep_steps != NULL) {
       delete[] this->prep_steps;
     }
@@ -30,14 +34,31 @@ bool Protocol::clear(){
 }
 
 void Protocol::reset_initiation(){
-    if (this->prep_steps != NULL) {
-      delete[] this->prep_steps;
-    }
-    this->prep_steps = NULL;
-    this->prep_steps_vait = 0;
-    this->prep_steps_done = 0;
-    this->is_change_current = false;
-    this->chage_step = 0;
+  if (this->prep_steps != NULL) {
+    delete[] this->prep_steps;
+  }
+  this->prep_steps = NULL;
+  this->prep_steps_vait = 0;
+  this->prep_steps_done = 0;
+  this->is_change_current = false;
+  this->chage_step = 0;
+}
+
+bool Protocol::check_untouch(){
+  if(!heat_ref_set){
+    if(current_temperature == 0) return false;
+    this->heat_ref_time = protocol_time;
+    this->heat_ref_temp = current_temperature;
+    this->heat_ref_set = true;
+    return false;
+  }
+  if(current_temperature - this->heat_ref_temp > this->HEAT_MIN_RISE){
+    this->heat_ref_time = protocol_time;
+    this->heat_ref_temp = current_temperature;
+    return false;
+  }
+  if(protocol_time - this->heat_ref_time < this-> HEAT_CHECK_MS) return false;
+  return true;
 }
 
 bool Protocol::init_new_protocol(int num_steps){
@@ -149,6 +170,12 @@ void Protocol::compute(){
     } else if(protocol_time >= this->steps[0].time_ms){
       status = Status::Emergency;
       last_error = "TIMEOUT";
+      return;
+    }
+
+    if(!this->is_zero_step_done && check_untouch()){
+      status = Status::Emergency;
+      last_error = "UNTOUCH";
       return;
     }
   }
