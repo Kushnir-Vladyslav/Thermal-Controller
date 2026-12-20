@@ -39,7 +39,7 @@ public class HistoryViewer {
     private final HistoryEntry entry;
     private final Path dir;
     private final Stage stage = new Stage();
-    private final RunChart chart = new RunChart();
+    private final RunChart chart;
     private final TabPane tabs = new TabPane();
     private final Tab chartTab = new Tab("Графік");
 
@@ -54,6 +54,7 @@ public class HistoryViewer {
 
     private HistoryViewer(AppState state, HistoryEntry entry) {
         this.state = state;
+        this.chart = new RunChart(state.showTolerance);
         this.entry = entry;
         this.dir = RunRecorder.dir(state.storage.dir(), entry.batch());
         load();

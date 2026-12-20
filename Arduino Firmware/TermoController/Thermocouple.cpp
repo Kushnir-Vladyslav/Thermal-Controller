@@ -60,6 +60,8 @@ void Thermocouple::compute(){
       bad_time = 0;
       return;
     } 
+  }
+  if (tempr < 0.1){
     err = "NEGT";
   }
 

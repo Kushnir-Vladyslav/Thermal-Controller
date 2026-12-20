@@ -1,5 +1,8 @@
 package com.termocontrol;
 
+import javafx.beans.property.BooleanProperty;
+import javafx.beans.value.ChangeListener;
+import javafx.beans.value.WeakChangeListener;
 import javafx.scene.chart.LineChart;
 import javafx.scene.chart.NumberAxis;
 import javafx.scene.chart.XYChart;
@@ -34,14 +37,18 @@ public class RunChart extends LineChart<Number, Number> {
     private final XYChart.Series<Number, Number> upper = new XYChart.Series<>();
     private final XYChart.Series<Number, Number> lower = new XYChart.Series<>();
     private final NumberAxis yAxis;
+    private final BooleanProperty showTolerance;
+    private final ChangeListener<Boolean> toleranceListener = (o, a, b) -> applyVisibility();
+
     private int stride = 1;
     private final Set<XYChart.Series<Number, Number>> hidden = new HashSet<>();
     private int counter = 0;
     private double minY = Double.POSITIVE_INFINITY;
     private double maxY = Double.NEGATIVE_INFINITY;
 
-    public RunChart() {
+    public RunChart(BooleanProperty showTolerance) {
         super(new NumberAxis(), new NumberAxis());
+        this.showTolerance = showTolerance;
         xAxis = (NumberAxis) getXAxis();
         xAxis.setLabel("Час");
         xAxis.setAutoRanging(false);                // вісь рахуємо самі: «круглі» поділки й мінімальний діапазон
@@ -69,6 +76,12 @@ public class RunChart extends LineChart<Number, Number> {
         getData().add(setpoint);
         getData().add(upper);
         getData().add(lower);
+        showTolerance.addListener(new WeakChangeListener<>(toleranceListener)); // weak: вікна історії не мають текти
+    }
+
+    private boolean isHidden(XYChart.Series<Number, Number> s) {
+        if (s == upper || s == lower) return !showTolerance.get();
+        return hidden.contains(s);
     }
 
     public void clear() {
@@ -191,23 +204,23 @@ public class RunChart extends LineChart<Number, Number> {
     }
 
     private void toggle(XYChart.Series<Number, Number> s) {
-        List<XYChart.Series<Number, Number>> group = (s == upper || s == lower) ? List.of(upper, lower) : List.of(s);
-        boolean show = hidden.contains(s);
-        for (XYChart.Series<Number, Number> g : group) {
-            if (show) hidden.remove(g); else hidden.add(g);
+        if (s == upper || s == lower) {          // межі — через спільний прапорець
+            showTolerance.set(!showTolerance.get());
+            return;                              // applyVisibility викличе слухач
         }
+        if (!hidden.remove(s)) hidden.add(s);
         applyVisibility();
     }
 
     private void applyVisibility() {
         List<XYChart.Series<Number, Number>> list = all();
         for (XYChart.Series<Number, Number> s : list) {
-            if (s.getNode() != null) s.getNode().setVisible(!hidden.contains(s));
+            if (s.getNode() != null) s.getNode().setVisible(!isHidden(s));
         }
         int i = 0;
         for (Node item : lookupAll(".chart-legend-item")) {     // прихована лінія — «притьмарений» запис у легенді
             if (i >= list.size()) break;
-            item.setOpacity(hidden.contains(list.get(i++)) ? 0.4 : 1.0);
+            item.setOpacity(isHidden(list.get(i++)) ? 0.4 : 1.0);
         }
     }
 }

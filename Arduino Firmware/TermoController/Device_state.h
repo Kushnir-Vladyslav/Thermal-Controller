@@ -8,13 +8,10 @@
 #include "Telemetry.h"
 #include "Thermocouple.h"
 #include "StateTelemetry.h";
-
-
-
 #include "Arduino.h"
 
 
-extern const COM com;
+extern  COM com;
 
 extern char* last_error;
 

@@ -1,6 +1,6 @@
 #include "Device_state.h"
 
-const COM com = COM();
+COM com = COM();
 
 Status status = Status::Off;
 

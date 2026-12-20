@@ -39,7 +39,7 @@ public class ControlTab extends Tab {
     private final Label tempLabel = new Label();
     private final Label stateLabel = new Label();
 
-    private final RunChart chart = new RunChart();
+    private final RunChart chart;
 
     private final StepsEditor stepsEditor;
     private final Label overlayTitle = new Label();
@@ -49,6 +49,7 @@ public class ControlTab extends Tab {
     public ControlTab(AppState state) {
         super("Керування");
         this.state = state;
+        this.chart = new RunChart(state.showTolerance);
         this.device = state.device;
         this.run = state.run;
         this.stepsEditor = new StepsEditor(state.log);

@@ -5,11 +5,17 @@
   </component>
   <component name="ChangeListManager">
     <list default="true" id="eab79a09-ef60-49d3-943d-bbd6f805d19d" name="Changes" comment="quasi-stable state">
+      <change afterPath="$PROJECT_DIR$/Arduino Firmware/TermoController/StateTelemetry.cpp" afterDir="false" />
+      <change afterPath="$PROJECT_DIR$/Arduino Firmware/TermoController/StateTelemetry.h" afterDir="false" />
       <change beforePath="$PROJECT_DIR$/.idea/workspace.xml" beforeDir="false" afterPath="$PROJECT_DIR$/.idea/workspace.xml" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/Arduino Firmware/TermoController/COM.cpp" beforeDir="false" afterPath="$PROJECT_DIR$/Arduino Firmware/TermoController/COM.cpp" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/Arduino Firmware/TermoController/Device_state.cpp" beforeDir="false" afterPath="$PROJECT_DIR$/Arduino Firmware/TermoController/Device_state.cpp" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/Arduino Firmware/TermoController/Device_state.h" beforeDir="false" afterPath="$PROJECT_DIR$/Arduino Firmware/TermoController/Device_state.h" afterDir="false" />
       <change beforePath="$PROJECT_DIR$/Arduino Firmware/TermoController/Thermocouple.cpp" beforeDir="false" afterPath="$PROJECT_DIR$/Arduino Firmware/TermoController/Thermocouple.cpp" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/src/main/java/com/termocontrol/AppState.java" beforeDir="false" afterPath="$PROJECT_DIR$/src/main/java/com/termocontrol/AppState.java" afterDir="false" />
       <change beforePath="$PROJECT_DIR$/src/main/java/com/termocontrol/ControlTab.java" beforeDir="false" afterPath="$PROJECT_DIR$/src/main/java/com/termocontrol/ControlTab.java" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/src/main/java/com/termocontrol/Device.java" beforeDir="false" afterPath="$PROJECT_DIR$/src/main/java/com/termocontrol/Device.java" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/src/main/java/com/termocontrol/HistoryViewer.java" beforeDir="false" afterPath="$PROJECT_DIR$/src/main/java/com/termocontrol/HistoryViewer.java" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/src/main/java/com/termocontrol/RunChart.java" beforeDir="false" afterPath="$PROJECT_DIR$/src/main/java/com/termocontrol/RunChart.java" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/src/main/java/com/termocontrol/Settings.java" beforeDir="false" afterPath="$PROJECT_DIR$/src/main/java/com/termocontrol/Settings.java" afterDir="false" />
     </list>
     <option name="SHOW_DIALOG" value="false" />
     <option name="HIGHLIGHT_CONFLICTS" value="true" />
@@ -147,7 +153,15 @@
       <option name="project" value="LOCAL" />
       <updated>1797785732019</updated>
     </task>
-    <option name="localTasksCounter" value="10" />
+    <task id="LOCAL-00010" summary="quasi-stable state">
+      <option name="closed" value="true" />
+      <created>1797791076118</created>
+      <option name="number" value="00010" />
+      <option name="presentableId" value="LOCAL-00010" />
+      <option name="project" value="LOCAL" />
+      <updated>1797791076118</updated>
+    </task>
+    <option name="localTasksCounter" value="11" />
     <servers />
   </component>
   <component name="Vcs.Log.Tabs.Properties">

@@ -1,9 +1,6 @@
 package com.termocontrol;
 
-import javafx.beans.property.IntegerProperty;
-import javafx.beans.property.ObjectProperty;
-import javafx.beans.property.SimpleIntegerProperty;
-import javafx.beans.property.SimpleObjectProperty;
+import javafx.beans.property.*;
 import javafx.collections.FXCollections;
 import javafx.collections.ObservableList;
 import javafx.beans.value.ChangeListener;
@@ -38,6 +35,8 @@ public class AppState {
     public final Storage storage = new Storage(Path.of("data"));   // папка «data» поруч із програмою
     public final Device device = new Device(log);
 
+    public final BooleanProperty showTolerance = new SimpleBooleanProperty(true);
+
     public final ObjectProperty<Settings.Theme> theme = new SimpleObjectProperty<>(Settings.Theme.LIGHT);
     /** Стандартні коефіцієнти PID: підставляються в поля нового протоколу. */
     public final ObjectProperty<Settings.Pid> defaultPid = new SimpleObjectProperty<>(new Settings.Pid(0, 0, 0));
@@ -64,6 +63,7 @@ public class AppState {
 
         theme.set(settings.theme());
         defaultPid.set(settings.defaultPid());
+        showTolerance.set(settings.showTolerance());
         protocols.setAll(unique(loadedProtocols));
         history.setAll(loadedHistory.stream().filter(Objects::nonNull).toList());
         recoverInterrupted();
@@ -71,6 +71,7 @@ public class AppState {
 
         theme.addListener((o, a, b) -> saveSettings());        // тема і стандартний PID зберігаються одразу
         defaultPid.addListener((o, a, b) -> saveSettings());
+        showTolerance.addListener((o, a, b) -> saveSettings());
     }
 
     // =====================================================================
@@ -96,7 +97,9 @@ public class AppState {
         }
     }
 
-    public Settings currentSettings() { return new Settings(theme.get(), defaultPid.get()); }
+    public Settings currentSettings() {
+        return new Settings(theme.get(), defaultPid.get(), showTolerance.get());
+    }
 
     private List<Protocol> sortedProtocols() {
         return protocols.stream().sorted(Comparator.comparingInt(Protocol::number)).toList();
@@ -144,6 +147,7 @@ public class AppState {
         Settings s = storage.read(file, Storage.SETTINGS);
         theme.set(s.theme());
         defaultPid.set(s.defaultPid());
+        showTolerance.set(s.showTolerance());
         saveSettings();
     }
 
